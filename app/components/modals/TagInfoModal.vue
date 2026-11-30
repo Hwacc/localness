@@ -697,6 +697,13 @@ const previewLabelStyle = computed(() => {
             <MarkdownPrompt v-model="state.settings.prompt" />
           </template>
           <template #translations>
+            <!-- The box's own pixels, so text can be checked against the screenshot while editing. -->
+            <img
+              v-if="clip"
+              class="mb-2.5 h-25 w-full rounded-lg border border-default bg-elevated object-scale-down object-center"
+              :src="clip"
+              alt="Tag clip"
+            />
             <div
               v-if="isEmpty(state.translation)"
               class="flex flex-col items-center justify-center min-h-50 gap-4"
