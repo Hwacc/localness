@@ -47,6 +47,7 @@ export type ZTagState = z.infer<typeof zTagState>
 export function useEditTagState(tag: MaybeRef<ITag>) {
   const { i18nKey, settings, translation } = unref(tag)
   const projectStore = useProjectStore()
+  const pageStore = usePageStore()
 
   /**
    * The key's own labels, or the release being viewed while there is no key yet —
@@ -58,8 +59,10 @@ export function useEditTagState(tag: MaybeRef<ITag>) {
     if (validID(src.translationID)) {
       return (src.translation?.releaseIds ?? []).map(Number)
     }
-    const defaultId = defaultReleaseIdForFilter(projectStore.curReleaseFilter)
-    return defaultId ? [defaultId] : []
+    return defaultReleaseIdsFor(
+      projectStore.curReleaseFilter,
+      pageStore.curPage?.releaseIds
+    )
   }
 
   const state = reactive<ZTagState>({

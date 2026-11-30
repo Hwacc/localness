@@ -9,7 +9,7 @@ import { DEFAULT_LINE_COLOR, DEFAULT_LINE_WIDTH } from '#shared/constants'
 import { injectTaskContext } from '~/providers/TaskProvider.vue'
 import { Task } from '~/libs/task-queue'
 import { TranslationLinkModal } from '#components'
-import { entryMatchesReleaseFilter, releaseNameForExport } from '#shared/utils/release'
+import { entryMatchesReleaseFilter, releaseNameForExport, tagReleaseIds } from '#shared/utils/release'
 
 definePageMeta({
   middleware: ['protected'],
@@ -26,6 +26,7 @@ const ossImage = useOSSImage()
 const autoSave = useAutoSave()
 const taskContext = injectTaskContext()
 const translationGenerator = useTranslationGenerator()
+const { addViewedRelease } = useLinkRelease()
 
 const editor = shallowRef<Editor>()
 const editorContainer = useTemplateRef<HTMLDivElement>('editor-container')
@@ -116,7 +117,10 @@ const releaseFilterLabel = computed(() => {
 
 function tagsOnCanvas() {
   return tagList.value.filter((tag) =>
-    entryMatchesReleaseFilter(tag.translation?.releaseIds, releaseScope.value)
+    entryMatchesReleaseFilter(
+      tagReleaseIds(tag, curPage.value?.releaseIds),
+      releaseScope.value
+    )
   )
 }
 
@@ -352,6 +356,7 @@ onMounted(async () => {
         transLinkModal.open({
           onSave: async (translation, { close }: { close: () => void }) => {
             if (translation) {
+              await addViewedRelease(translation)
               const updatedTag = await tagStore.updateTag(payload.id, {
                 translationID: translation.id,
                 i18nKey:

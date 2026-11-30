@@ -124,6 +124,35 @@ const selectedItem = computed(() => {
 const selectedFramework = ref<'vue' | 'react'>('vue')
 const { state, seededReleaseIds } = useEditTagState(tag)
 
+/** Boxes bound to this key: a label change on it reaches every one of them. */
+const keyBoxCount = ref(0)
+watch(
+  () => [tag.value.translationID, projectStore.curProject?.id] as const,
+  async ([keyId, projectId]) => {
+    keyBoxCount.value = 0
+    if (!validID(keyId) || !validID(projectId)) return
+    const refs = await useApi<II18nKeyRefs>(
+      `/api/projects/${projectId}/i18n-keys/${keyId}/refs`
+    ).catch(() => null)
+    if (tag.value.translationID !== keyId) return
+    keyBoxCount.value = (refs?.pages ?? []).reduce(
+      (sum, page) => sum + page.tags.length,
+      0
+    )
+  },
+  { immediate: true }
+)
+const releasesSharedNote = computed(() => {
+  if (keyBoxCount.value < 2) return ''
+  const changed = !sameReleaseIds(
+    state.releaseIds ?? [],
+    seededReleaseIds.value
+  )
+  return changed
+    ? `This key is used by ${keyBoxCount.value} boxes, so this change applies to all of them. Bind a separate key to give one box its own releases.`
+    : `Shared by ${keyBoxCount.value} boxes that use this key.`
+})
+
 /** `vue` and `react` are one value under two names, so an edit lands in both. */
 function setLocaleDraft(locale: string, value: string) {
   if (!state.translation) {
@@ -762,6 +791,8 @@ const previewLabelStyle = computed(() => {
                 label="Releases"
                 name="releaseIds"
                 description="Labels on the translation entry, not on this box."
+                :help="releasesSharedNote || undefined"
+                :ui="{ help: releasesSharedNote.startsWith('This key') ? 'text-warning' : '' }"
               >
                 <ReleaseSelect
                   v-model="state.releaseIds"

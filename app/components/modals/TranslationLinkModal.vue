@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { UCheckbox, UIcon } from '#components'
+import { UBadge, UCheckbox, UIcon } from '#components'
 import type { DropdownMenuItem, TableColumn, TableRow } from '@nuxt/ui'
 import { omit } from 'lodash-es'
 import {
@@ -52,6 +52,7 @@ function rowToTranslation(row: II18nKeyRow): ITranslation {
     vue: content,
     react: { ...content },
     key: row.key,
+    releaseIds: (row.releaseIds ?? []).map(Number),
   }
 }
 
@@ -89,6 +90,33 @@ const columns = computed<TableColumn<ITranslation>[]>(() => [
         {formatI18nKeyDisplay(String(row.getValue('key') || '')) || '—'}
       </code>
     ),
+  },
+  {
+    id: 'releases',
+    header: 'Releases',
+    enableHiding: true,
+    cell: ({ row }) => {
+      const releases = projectStore.curReleases.filter((release) =>
+        (row.original.releaseIds ?? []).some(
+          (id) => Number(id) === Number(release.id)
+        )
+      )
+      if (!releases.length) return <span class="text-muted">—</span>
+      return (
+        <div class="flex flex-wrap gap-1">
+          {releases.map((release) => (
+            <UBadge
+              key={release.id}
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              icon="i-lucide:tag"
+              label={release.name}
+            />
+          ))}
+        </div>
+      )
+    },
   },
   /* One column per language, source first: it carries the key's original text. */
   ...languageOrder.value.map((lang) => {

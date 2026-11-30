@@ -37,6 +37,7 @@ export function useTagModal() {
   const tagStore = useTagStore()
   const toast = useToast()
   const translationGenerator = useTranslationGenerator()
+  const { addViewedRelease } = useLinkRelease()
 
   function open(opt: TagModalOptions) {
     /* AI saves to the entry behind the dialog's back, so the tag is re-read on close. */
@@ -115,6 +116,7 @@ export function useTagModal() {
             // link -> link a existing translation -> update tag
             transLinkModal.open({
               onSave: async (trans, { close }) => {
+                if (trans) await addViewedRelease(trans)
                 await handleUpdateTag(trans)
                 close()
               },

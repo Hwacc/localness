@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   defaultReleaseIdForFilter,
+  defaultReleaseIdsFor,
   entryMatchesReleaseFilter,
   pageMatchesReleaseFilter,
   releaseMembershipDiff,
   releaseNamesForIds,
   resolveReleaseFilterValue,
+  tagReleaseIds,
 } from '#shared/utils/release'
 
 describe('entryMatchesReleaseFilter', () => {
@@ -71,6 +73,26 @@ describe('defaultReleaseIdForFilter', () => {
   it('defaults to no label under All or Unassigned', () => {
     expect(defaultReleaseIdForFilter('all')).toBeUndefined()
     expect(defaultReleaseIdForFilter('unassigned')).toBeUndefined()
+  })
+})
+
+describe('tagReleaseIds', () => {
+  it('reads the bound key, even when it carries no labels', () => {
+    expect(tagReleaseIds({ translation: { releaseIds: [2] } }, [1])).toEqual([2])
+    expect(tagReleaseIds({ translation: { releaseIds: [] } }, [1])).toEqual([])
+  })
+
+  it('follows the page while the box has no key', () => {
+    expect(tagReleaseIds({}, [1])).toEqual([1])
+    expect(tagReleaseIds({ translation: null }, undefined)).toBeUndefined()
+  })
+})
+
+describe('defaultReleaseIdsFor', () => {
+  it('prefers the release being viewed, else the page labels', () => {
+    expect(defaultReleaseIdsFor(9, [1, 2])).toEqual([9])
+    expect(defaultReleaseIdsFor('all', ['1', '2'])).toEqual([1, 2])
+    expect(defaultReleaseIdsFor('unassigned', undefined)).toEqual([])
   })
 })
 

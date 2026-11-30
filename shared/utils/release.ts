@@ -32,6 +32,28 @@ export function defaultReleaseIdForFilter(
   return typeof filter === 'number' ? filter : undefined
 }
 
+/**
+ * A box has no labels of its own: they come from the key it is bound to. A box
+ * with no key yet follows its page, so drawing one under a release does not
+ * make it vanish from that release's canvas.
+ */
+export function tagReleaseIds(
+  tag: { translation?: { releaseIds?: ID[] } | null },
+  pageReleaseIds: ID[] | undefined
+): ID[] | undefined {
+  return tag.translation ? tag.translation.releaseIds : pageReleaseIds
+}
+
+/** Labels a new key starts with: the release being viewed, else its page's. */
+export function defaultReleaseIdsFor(
+  filter: ReleaseFilterValue,
+  pageReleaseIds: ID[] | undefined
+): number[] {
+  const viewing = defaultReleaseIdForFilter(filter)
+  if (viewing) return [viewing]
+  return (pageReleaseIds ?? []).map(Number)
+}
+
 export function releaseFilterLabel(
   filter: ReleaseFilterValue,
   releases: IProjectRelease[] | undefined
