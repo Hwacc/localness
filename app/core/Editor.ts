@@ -7,7 +7,7 @@ import type {
   PropertyEvent,
   ImageEvent,
 } from 'leafer-ui'
-import { PointerEvent, Image, DragEvent, Text } from 'leafer-ui'
+import { PointerEvent, Image, DragEvent, Text, Group } from 'leafer-ui'
 import '@leafer-in/view'
 import '@leafer-in/viewport'
 import '@leafer-in/export'
@@ -25,6 +25,7 @@ import ImageClipper from './ImageClipper'
 import FuncBtnGroup from './buttons/FuncBtnGroup'
 import { FuncBtnType } from './buttons/FuncBtn'
 import EditorTag from './EditorTag'
+import GhostTag from './GhostTag'
 import { DEFAULT_LINE_COLOR, DEFAULT_LINE_WIDTH } from '#shared/constants'
 import type { ID } from '#shared/types'
 
@@ -36,6 +37,7 @@ class Editor extends EditorInteraction {
   }
 
   private funcBtnGroup: FuncBtnGroup
+  private groupGhost: Group
   private lineWidth = DEFAULT_LINE_WIDTH
   private lineColor = DEFAULT_LINE_COLOR
   private dotMatrix: DotMatrix
@@ -45,6 +47,10 @@ class Editor extends EditorInteraction {
 
   constructor(view: HTMLDivElement, mode: EditorMode) {
     super(view, mode)
+
+    // Above the tag frame so its buttons are reachable; the outlines themselves are not hittable.
+    this.groupGhost = new Group({ zIndex: 11 })
+    this.groupTree.add(this.groupGhost)
 
     this.funcBtnGroup = new FuncBtnGroup()
     this.funcBtnGroup.on(
@@ -485,6 +491,38 @@ class Editor extends EditorInteraction {
     this.renderTags(tags)
   }
 
+  /** Boxes the release filter hides; each offers to file its entry under the viewed release. */
+  public setGhostTags(tags: ITag[]) {
+    const render = () => {
+      this.groupGhost.clear()
+      for (const tag of tags) {
+        const ghost = new GhostTag(tag, (target) => this.onGhostRelease(target))
+        ghost.setActive(this.mode !== 'drag')
+        this.groupGhost.add(ghost)
+      }
+    }
+    if (!this.app.tree.ready) {
+      this.app.tree.waitReady(render)
+      return
+    }
+    render()
+  }
+
+  private async onGhostRelease(tag: ITag) {
+    try {
+      await this.asyncEmit('async-tag-release', tag)
+    } catch (error) {
+      console.error('tag release error', error)
+    }
+  }
+
+  protected override setExistingTagsHittable(hittable: boolean) {
+    super.setExistingTagsHittable(hittable)
+    this.groupGhost?.children.forEach((child) =>
+      (child as GhostTag).setActive(hittable)
+    )
+  }
+
   /**
    * The release being viewed, in the screenshot's bottom-right corner. Not a
    * tag: it is not selectable, and it is absent for All releases.
@@ -552,6 +590,7 @@ class Editor extends EditorInteraction {
 
     // clear tag group
     this.groupTag.clear()
+    this.groupGhost.clear()
   }
 
   public destroy(sync: boolean = false) {

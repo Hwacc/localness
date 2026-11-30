@@ -44,6 +44,17 @@ export function tagReleaseIds(
   return tag.translation ? tag.translation.releaseIds : pageReleaseIds
 }
 
+/** True when the box is bound to an entry that is not in `releaseId` — hidden by that filter. */
+export function tagMissingRelease(
+  tag: { translation?: { releaseIds?: ID[] } | null } | undefined,
+  releaseId: number | undefined
+): boolean {
+  if (!releaseId || !tag?.translation) return false
+  return !(tag.translation.releaseIds ?? []).some(
+    (id) => Number(id) === releaseId
+  )
+}
+
 /** Labels a new key starts with: the release being viewed, else its page's. */
 export function defaultReleaseIdsFor(
   filter: ReleaseFilterValue,

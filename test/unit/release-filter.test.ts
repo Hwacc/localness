@@ -7,6 +7,7 @@ import {
   releaseMembershipDiff,
   releaseNamesForIds,
   resolveReleaseFilterValue,
+  tagMissingRelease,
   tagReleaseIds,
 } from '#shared/utils/release'
 
@@ -85,6 +86,20 @@ describe('tagReleaseIds', () => {
   it('follows the page while the box has no key', () => {
     expect(tagReleaseIds({}, [1])).toEqual([1])
     expect(tagReleaseIds({ translation: null }, undefined)).toBeUndefined()
+  })
+})
+
+describe('tagMissingRelease', () => {
+  it('is true only for a bound entry outside the release', () => {
+    expect(tagMissingRelease({ translation: { releaseIds: [1] } }, 2)).toBe(true)
+    expect(tagMissingRelease({ translation: {} }, 2)).toBe(true)
+    expect(tagMissingRelease({ translation: { releaseIds: ['2'] } }, 2)).toBe(false)
+  })
+
+  it('is false without an entry or without a release being viewed', () => {
+    expect(tagMissingRelease({}, 2)).toBe(false)
+    expect(tagMissingRelease(undefined, 2)).toBe(false)
+    expect(tagMissingRelease({ translation: { releaseIds: [] } }, undefined)).toBe(false)
   })
 })
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Editor, EditorMode } from '~/core/Editor'
-import { useDebounceFn, useResizeObserver } from '@vueuse/core'
+import { useDebounceFn, useLocalStorage, useResizeObserver } from '@vueuse/core'
 import EditorProvider, {
   provideEditorContext,
 } from '~/providers/EditorProvider.vue'
@@ -9,7 +9,12 @@ import { DEFAULT_LINE_COLOR, DEFAULT_LINE_WIDTH } from '#shared/constants'
 import { injectTaskContext } from '~/providers/TaskProvider.vue'
 import { Task } from '~/libs/task-queue'
 import { TranslationLinkModal } from '#components'
-import { entryMatchesReleaseFilter, releaseNameForExport, tagReleaseIds } from '#shared/utils/release'
+import {
+  entryMatchesReleaseFilter,
+  releaseNameForExport,
+  tagMissingRelease,
+  tagReleaseIds,
+} from '#shared/utils/release'
 
 definePageMeta({
   middleware: ['protected'],
@@ -139,7 +144,25 @@ function revealPendingTag() {
 
 function syncCanvasTags() {
   editor.value?.setTags(tagsOnCanvas())
+  syncGhostTags()
 }
+
+/** The release the canvas is filtered to, when it is one release rather than All / Unassigned. */
+const scopedReleaseId = computed(() =>
+  defaultReleaseIdForFilter(releaseScope.value)
+)
+const showGhostTags = useLocalStorage('localness:editor:ghost-tags', true)
+const outsideRelease = computed(() =>
+  tagList.value.filter((tag) => tagMissingRelease(tag, scopedReleaseId.value))
+)
+
+function syncGhostTags() {
+  editor.value?.setGhostTags(showGhostTags.value ? outsideRelease.value : [])
+}
+
+watch(showGhostTags, () => {
+  if (editor.value?.ready) syncGhostTags()
+})
 
 function syncReleaseWatermark() {
   editor.value?.setReleaseWatermark(
@@ -189,6 +212,7 @@ onMounted(async () => {
   editor.value.on('image-loaded', () => {
     const _setTags = () => {
       editor.value?.setTags(tagsOnCanvas())
+      syncGhostTags()
       syncReleaseWatermark()
       if (validID(pendingTagId.value)) {
         editor.value?.selectTagById(pendingTagId.value)
@@ -386,6 +410,36 @@ onMounted(async () => {
     }
   )
 
+  editor.value.asyncOn<ITag>(
+    'async-tag-release',
+    async ({ success, fail, payload }) => {
+      try {
+        const releaseId = scopedReleaseId.value
+        if (!releaseId || !tagMissingRelease(payload, releaseId)) {
+          success()
+          return
+        }
+        // The label sits on the entry, so every box bound to it changes with it.
+        const refreshSharing = async () => {
+          const keyId = String(payload.translationID)
+          await Promise.all(
+            tagList.value
+              .filter((tag) => String(tag.translationID) === keyId)
+              .map((tag) => tagStore.refreshTag(tag.id))
+          )
+        }
+        await addViewedRelease(payload.translation!, {
+          releaseId,
+          onUndone: refreshSharing,
+        })
+        await refreshSharing()
+        success()
+      } catch (error) {
+        fail(error)
+      }
+    }
+  )
+
   editor.value.on('tag-click', (_: ITag) => {})
 })
 
@@ -454,6 +508,29 @@ provideEditorContext({
             <p class="text-gray-200 text-2xl">Opps, No Page or Image Found</p>
           </div>
           <LoadingSpinner :loading="isImageLoading" />
+          <UTooltip
+            v-if="scopedReleaseId"
+            :text="
+              showGhostTags
+                ? 'Hide boxes outside this release'
+                : 'Show boxes outside this release'
+            "
+          >
+            <UButton
+              class="absolute right-4 top-4 z-10"
+              size="xs"
+              color="neutral"
+              variant="subtle"
+              :icon="showGhostTags ? 'i-lucide:eye' : 'i-lucide:eye-off'"
+              :label="
+                outsideRelease.length
+                  ? `${outsideRelease.length} outside ${releaseFilterLabel}`
+                  : undefined
+              "
+              aria-label="Toggle boxes outside the release"
+              @click="showGhostTags = !showGhostTags"
+            />
+          </UTooltip>
           <div ref="editor-container" class="size-full" />
         </div>
       </div>
