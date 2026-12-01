@@ -77,7 +77,8 @@ Localness 的核心是把三件事绑在一起：
 ## 功能
 
 - 📸 **截图优先的工作流**：把 UI 截图上传为 Page，在基于 [Leafer UI](https://www.leaferjs.com/) 的画布编辑器里标注。可以画框、缩放、移动、锁定、调整顺序，支持撤销 / 重做。
-- 🖌️ **Figma 插件**（`localness-plugin`）：**Capture** 把 Figma 画板变成一个 Page，包括截图、每个文本图层一个 Tag 和源文，并自动匹配已有 key；**Preview** 在画板旁排出已发布的各语言译文，标出可能溢出的图层。插件通过交付 API 和个人访问 token 连接实例，实例必须走 HTTPS。
+- 🖌️ **Figma 插件**（`localness-plugin`）：**Capture** 把顶层 Figma 画板变成一个 Page，包括截图、每个文本图层一个 Tag 和源文，并自动匹配已有 key（新 key 或未命名的图层会得到占位 key，之后可改名）；重新 Capture 会更新 Page 并发布有变化的源文。**Preview** 在画板旁按语言逐行排出已发布译文，标出可能溢出的图层。顶部的项目 / 发行标签栏把所有操作限定在某个项目和发行标签内。插件通过交付 API 和个人访问 token 连接实例（Capture 需要 Read & write token），实例必须走 HTTPS 并对 `/api/v1/**` 响应 CORS；插件与实例的主版本号需一致。
+- 🛠️ **开发者工具**（`localness-tools`）：类型化 SDK（`@localness/sdk`）、`localness` CLI（`@localness/cli`）和 VS Code 扩展，共用 `localness.config.json`。见[开发者工具](#开发者工具)。
 - 🔤 **OCR 辅助**：识别 Tag 区域内的文字（[OCR.Space](https://ocr.space/) API），预填源文。
 - 🤖 **AI 辅助命名 key**：根据 Tag 上下文，通过任意兼容 OpenAI 的接口建议 key 名；可按功能单独配置。
 - 🌐 **词条表**：左栏按 key 和原文列出词条，用圆点显示各语言覆盖情况；右栏是选中词条的详情——截图上下文、原文、各语言译文（自动保存）、发行标签和 Git 同步。支持批量发布、导入，以及给占位 key 用 AI 起名。
@@ -152,14 +153,18 @@ pnpm register
 | `pnpm dev`       | 启动 Nuxt 开发服务器                        |
 | `pnpm build`     | 生产构建                                    |
 | `pnpm preview`   | 本地预览生产构建                            |
-| `pnpm lint`      | ESLint 检查                                 |
-| `pnpm typecheck` | `nuxi typecheck`（vue-tsc）               |
+| `pnpm lint:fast` | oxlint（约 1 秒）                           |
+| `pnpm lint`      | ESLint（Vue 模板、格式）                    |
+| `pnpm typecheck` | server/shared/node 用 TypeScript 7，app 用 vue-tsc，读取生成的 `.nuxt` tsconfig |
+| `pnpm typecheck:full` | `nuxt typecheck`（先执行 `nuxt prepare`；改动 `nuxt.config`、模块或 Prisma schema 后使用） |
 | `pnpm test`      | 运行单元 + API 测试（Vitest）               |
 | `pnpm test:unit` | 只跑单元测试                                |
 | `pnpm test:api`  | API 测试（在 `:4000` 启动完整 Nuxt 实例） |
 | `pnpm register`  | 通过命令行创建用户账号                      |
 
-CI（GitHub Actions）以 `pnpm test` 和 `pnpm typecheck` 作为门禁。
+CI（GitHub Actions）以 `pnpm test` 和 `pnpm typecheck:full` 作为门禁。
+
+`pnpm dev` 不会自动应用迁移，请先执行 `pnpm exec prisma migrate deploy`。请使用 `migrate deploy`，不要用 `migrate dev`（它会要求重置数据库）。
 
 ## 部署（Docker）
 
@@ -181,7 +186,7 @@ docker compose exec localness tsx scripts/register.ts
 - 入口脚本每次启动都会执行 `prisma migrate deploy`（幂等）。
 - 健康检查：`curl localhost:13000/api/health` → `{"ok":true,"db":true,...}`。
 - 固定版本而不是用 `latest`：
-  `LOCALNESS_IMAGE=huacc/localness:1.2.0 docker compose up -d`
+  `LOCALNESS_IMAGE=huacc/localness:0.5.2 docker compose up -d`
 - 推送 semver 格式的 git tag 后，镜像会发布到 Docker Hub（`huacc/localness`）。
 
 完整部署指南（用 `update.sh` 升级、备份与恢复、挂载 AI prompt、配置 Atlassian OAuth）见 [`docker/README.md`](docker/README.md)（英文）。
@@ -218,10 +223,22 @@ docker compose exec localness tsx scripts/register.ts
 
 MCP 端点（`/mcp?project=<id-or-name>`）把同样的数据提供给 AI 编程助手。详见 [`docs/run-book/12-api-mcp.md`](docs/run-book/12-api-mcp.md)。
 
+## 开发者工具
+
+客户端工具在独立仓库中，通过交付 API 和个人访问 token 连接你的实例：
+
+- **[`localness-tools`](https://github.com/Hwacc/localness-tools)**：pnpm workspace，包含：
+  - `@localness/sdk`：类型化的 `/api/v1` 客户端，带可插拔缓存、变更检测和 locale 文件同步逻辑。
+  - `@localness/cli`：`localness` 命令，包括 `init`、`diff`、`pull`、`push` / `apply`、`sync`、`match`、`suggest-name`、`review`（打开页面为提取的文案选 key，或审批 push 计划）和 `skill install`（让编码 agent 学会这套流程）。所有命令支持 `--json` 输出和稳定的退出码，token 读自 `LOCALNESS_TOKEN`。
+  - VS Code 扩展：悬浮与行内提示、诊断、Keys 与 Local Files 视图、译文编辑（存为草稿）、把硬编码文案提取为 key、发行标签。已发布到 VS Code Marketplace 和 Open VSX。
+  - locale 文件与同步设置由共用的 `localness.config.json` 描述。
+- **`localness-plugin`**：上文的 Figma 插件，仓库为私有，以 zip 形式分发，通过 Figma 的 *Import plugin from manifest* 加载，需要的话请联系维护者获取。
+
 ## 文档
 
 - [`docker/README.md`](docker/README.md)：部署、升级、备份、OAuth、AI prompt（英文）
-- Figma 插件（`localness-plugin`）：安装、连接、Capture 与 Preview 的说明随插件提供，插件暂未公开
+- [`localness-tools`](https://github.com/Hwacc/localness-tools)：SDK、CLI 与 VS Code 扩展文档
+- Figma 插件（`localness-plugin`）：安装、连接、项目 / 发行标签、Capture 与 Preview 的说明见插件 zip 内的 README（仓库私有）
 - [`docs/run-book/`](docs/run-book/00-menu.md)：完整产品手册，涵盖团队、项目、发行标签、编辑器、词条表、导出、Git 同步、API / MCP、Skills、权限
 
 ## 许可证

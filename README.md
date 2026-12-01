@@ -96,11 +96,18 @@ publish it again.
 - 📸 **Screenshot-first workflow** — upload UI screenshots as Pages and annotate them in a
   canvas editor built on [Leafer UI](https://www.leaferjs.com/): draw, resize, move, lock,
   and reorder tags with undo/redo support.
-- 🖌️ **Figma plugin** (`localness-plugin`) — **Capture** turns a Figma
+- 🖌️ **Figma plugin** (`localness-plugin`) — **Capture** turns a top-level Figma
   frame into a page: its screenshot, one tag per text layer, and the source text, matched to
-  existing keys. **Preview** lays out published translations next to your frames and flags
-  layers that may overflow. Connects through the delivery API with a personal access token;
-  the instance must be served over HTTPS.
+  existing keys (new or unnamed keys get a placeholder you can rename later). Re-capturing
+  updates the page and publishes changed source text. **Preview** lays out published
+  translations next to your frames, one row per language, and flags layers that may overflow.
+  A project and release bar scopes everything to one project and release label. Connects
+  through the delivery API with a personal access token (Read & write for Capture); the
+  instance must be served over HTTPS and answer CORS on `/api/v1/**`. Use a plugin version
+  whose major version matches your instance.
+- 🛠️ **Developer tooling** (`localness-tools`) — a typed SDK (`@localness/sdk`), the
+  `localness` CLI (`@localness/cli`) and a VS Code extension, all driven by a shared
+  `localness.config.json`. See [Developer tooling](#developer-tooling).
 - 🔤 **OCR assist** — recognize text inside a tag region ([OCR.Space](https://ocr.space/) API)
   and prefill the source text.
 - 🤖 **AI-assisted key naming** — suggest i18n key names from the tag's context via any
@@ -193,14 +200,18 @@ pnpm register
 | `pnpm dev`       | Start the Nuxt dev server                           |
 | `pnpm build`     | Production build                                    |
 | `pnpm preview`   | Preview the production build locally                |
-| `pnpm lint`      | ESLint check                                        |
-| `pnpm typecheck` | `nuxi typecheck` (vue-tsc)                        |
-| `pnpm test`      | Run unit + API tests (Vitest)                       |
-| `pnpm test:unit` | Unit tests only                                     |
+| `pnpm lint:fast` | oxlint (about a second)                             |
+| `pnpm lint`      | ESLint (Vue templates, formatting)                  |
+| `pnpm typecheck` | TypeScript 7 for server/shared/node + vue-tsc for app, from the generated `.nuxt` tsconfigs |
+| `pnpm typecheck:full` | `nuxt typecheck` (runs `nuxt prepare` first; use after changing `nuxt.config`, modules or the Prisma schema) |
+| `pnpm test`      | Unit tests (Vitest)                                 |
 | `pnpm test:api`  | API tests (boots a full Nuxt instance on `:4000`) |
 | `pnpm register`  | Create a user account from the CLI                  |
 
-CI (GitHub Actions) gates on `pnpm test` and `pnpm typecheck`.
+CI (GitHub Actions) gates on `pnpm test` and `pnpm typecheck:full`.
+
+`pnpm dev` does not apply migrations; run `pnpm exec prisma migrate deploy` first. Use
+`migrate deploy`, not `migrate dev`, which asks to reset the database.
 
 ## Deployment (Docker)
 
@@ -224,7 +235,7 @@ docker compose exec localness tsx scripts/register.ts
 - The entrypoint runs `prisma migrate deploy` on every boot (idempotent).
 - Health check: `curl localhost:13000/api/health` → `{"ok":true,"db":true,...}`.
 - Pin a release instead of `latest`:
-  `LOCALNESS_IMAGE=huacc/localness:1.2.0 docker compose up -d`
+  `LOCALNESS_IMAGE=huacc/localness:0.5.2 docker compose up -d`
 - Images are published to Docker Hub (`huacc/localness`) by pushing a semver git tag.
 
 The full deployment guide — upgrades via `update.sh`, backup/restore, AI prompt mounts,
@@ -270,10 +281,31 @@ before tokens became personal, so nothing about those callers changed.
 An MCP endpoint (`/mcp?project=<id-or-name>`) exposes the same data to AI coding agents. See
 [`docs/run-book/12-api-mcp.md`](docs/run-book/12-api-mcp.md) (Chinese) for details.
 
+## Developer tooling
+
+Client tools live in their own repositories and talk to your instance through the delivery API
+with a personal access token:
+
+- **[`localness-tools`](https://github.com/Hwacc/localness-tools)** — pnpm workspace:
+  - `@localness/sdk` — typed `/api/v1` client with a pluggable cache, change detection and
+    locale-file sync logic.
+  - `@localness/cli` — the `localness` command: `init`, `diff`, `pull`, `push` / `apply`,
+    `sync`, `match`, `suggest-name`, `review` (a page to decide keys for extracted text or
+    approve a push plan) and `skill install` to teach coding agents the workflow. Every
+    command has `--json` output and stable exit codes. Token comes from `LOCALNESS_TOKEN`.
+  - VS Code extension — hover and inline hints, diagnostics, keys and local-files views,
+    translation editing (saved as drafts), extracting hardcoded text into keys, release
+    labels. Published on the VS Code Marketplace and Open VSX.
+  - Locale files and sync settings are described by a shared `localness.config.json`.
+- **`localness-plugin`** — the Figma plugin described above. Its repository is private; the
+  plugin is handed out as a zip and loaded through Figma's *Import plugin from manifest*.
+  Contact the maintainer for access.
+
 ## Documentation
 
 - [`docker/README.md`](docker/README.md) — deployment, upgrades, backup, OAuth, AI prompts (English)
-- Figma plugin (`localness-plugin`) — install, connect, Capture, Preview; its docs ship with the plugin, which is not public yet
+- [`localness-tools`](https://github.com/Hwacc/localness-tools) — SDK, CLI and VS Code extension docs
+- Figma plugin (`localness-plugin`) — install, connect, project/release, Capture, Preview; private repository; its README ships with the plugin zip
 - [`docs/run-book/`](docs/run-book/00-menu.md) — full product manual: teams, projects,
   releases, editor, translations, export, Git sync, API/MCP, skills, permissions (Chinese)
 
