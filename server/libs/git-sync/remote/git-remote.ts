@@ -18,6 +18,19 @@ function redactGitError(message: string, token: string, authUrl: string) {
   return out.slice(0, 300)
 }
 
+const AUTH_FAILURE =
+  /You may not have access|Authentication failed|Access denied|Invalid credentials|HTTP Basic|returned error: 40[13]|could not read (Username|Password)/i
+
+/** A rejected token is the usual cause of a failed clone, and the user can fix it. */
+function remoteFailure(raw: string, token: string, authUrl: string) {
+  return createError({
+    statusCode: 502,
+    statusMessage: AUTH_FAILURE.test(raw)
+      ? 'Git authentication failed: the access token is invalid, expired, or has no access to this repository. Update it in Git sync settings.'
+      : redactGitError(raw, token, authUrl),
+  })
+}
+
 async function git(cwd: string, args: string[]) {
   const { stdout } = await execFileAsync('git', args, {
     cwd,
@@ -60,10 +73,7 @@ export async function remoteHeadSha(params: {
     return sha
   } catch (error: unknown) {
     const raw = error instanceof Error ? error.message : 'Git ls-remote failed'
-    throw createError({
-      statusCode: 502,
-      statusMessage: redactGitError(raw, params.token, authUrl),
-    })
+    throw remoteFailure(raw, params.token, authUrl)
   }
 }
 
@@ -103,10 +113,7 @@ export async function withClonedRepo<T>(params: {
     if (isHttpError(error)) throw error
     const raw =
       error instanceof Error ? error.message : 'Git operation failed'
-    throw createError({
-      statusCode: 502,
-      statusMessage: redactGitError(raw, params.token, authUrl),
-    })
+    throw remoteFailure(raw, params.token, authUrl)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -118,6 +118,9 @@ const navItems = [
           </div>
           <div class="flex flex-col items-center gap-3">
             <ClientOnly>
+              <AppTaskIndicator />
+            </ClientOnly>
+            <ClientOnly>
               <AppUserAccount />
             </ClientOnly>
             <ClientOnly>

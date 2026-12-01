@@ -555,19 +555,35 @@ describe('applyPush', () => {
 
   it('logs a partial push with skip reasons collapsed to counts', async () => {
     db.previews = [pending]
-    db.keys = [key('a', 'text'), key('same', 'kept')]
-    db.bases = [{ key: 'same', baseText: 'kept' }]
-    remote.source = new Map([['same', 'kept']])
+    db.keys = [key('a', 'text'), key('empty', '')]
     await applyPush({
       projectId: 2,
       previewId: 1,
-      selectedKeys: ['a', 'same'],
+      selectedKeys: ['a', 'empty'],
       triggeredBy: 't',
       userId: 7,
     })
     expect(db.logs[0]).toMatchObject({
       status: 'partial',
-      detail: { keys: ['a'], skipped: { unchanged: 1 } },
+      detail: { keys: ['a'], skipped: { 'not-published': 1 } },
+    })
+  })
+
+  it('force-pushes a checked unchanged key', async () => {
+    db.previews = [pending]
+    db.keys = [key('same', 'kept')]
+    db.bases = [{ key: 'same', baseText: 'kept' }]
+    remote.source = new Map([['same', 'kept']])
+    await applyPush({
+      projectId: 2,
+      previewId: 1,
+      selectedKeys: ['same'],
+      triggeredBy: 't',
+      userId: 7,
+    })
+    expect(db.logs[0]).toMatchObject({
+      status: 'success',
+      detail: { keys: ['same'], skipped: {} },
     })
   })
 

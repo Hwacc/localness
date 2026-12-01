@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useIntervalFn, useStorage } from '@vueuse/core'
+import { useIntervalFn, useNow, useStorage } from '@vueuse/core'
+import type { AppTask } from '~/stores/task'
 import {
   GIT_SYNC_DEFAULT_PATTERN,
   GitCredentialKind,
@@ -45,9 +46,6 @@ const { curProject } = storeToRefs(projectStore)
 
 const loading = ref(false)
 const saving = ref(false)
-const discovering = ref(false)
-const pulling = ref(false)
-const pushing = ref(false)
 const resolvingId = ref<number | null>(null)
 const showSettings = ref(false)
 
@@ -60,7 +58,6 @@ const pushPreview = ref<PushPreview | null>(null)
 const pullFileSel = ref<string[]>([])
 const pullKeySel = ref<string[]>([])
 const pushKeySel = ref<string[]>([])
-const applying = ref(false)
 const pullQuery = ref('')
 const pushQuery = ref('')
 const pullDecisionFilter = ref<GitFilterState['pullDecision']>('all')
@@ -80,7 +77,6 @@ const conflictSel = ref<number[]>([])
 const conflictQuery = ref('')
 /** `all`, `older` (Git translates an older source), or a locale code. */
 const conflictFilter = ref('all')
-const bulkResolving = ref(false)
 
 const form = reactive({
   enabled: true,
@@ -107,6 +103,53 @@ const bindingTitle = computed(() => {
 })
 
 const projectId = computed(() => curProject.value.id)
+
+const taskStore = useTaskStore()
+const now = useNow({ interval: 1000 })
+const pullTask = computed(
+  () =>
+    taskStore.active('git:pull-preview', projectId.value) ??
+    taskStore.active('git:pull-apply', projectId.value)
+)
+const pushTask = computed(
+  () =>
+    taskStore.active('git:push-preview', projectId.value) ??
+    taskStore.active('git:push-apply', projectId.value)
+)
+const pulling = computed(() => Boolean(pullTask.value))
+const pushing = computed(() => Boolean(pushTask.value))
+const applying = computed(() =>
+  Boolean(
+    taskStore.active('git:pull-apply', projectId.value) ??
+      taskStore.active('git:push-apply', projectId.value)
+  )
+)
+const discovering = computed(() =>
+  Boolean(taskStore.active('git:products', projectId.value))
+)
+const bulkResolving = computed(() =>
+  Boolean(taskStore.active('git:bulk-resolve', projectId.value))
+)
+const syncBusy = computed(() => pulling.value || pushing.value)
+
+function taskLabel(task: AppTask | undefined, idle: string) {
+  if (!task) return idle
+  const seconds = Math.max(
+    0,
+    Math.floor((now.value.getTime() - task.startedAt) / 1000)
+  )
+  const elapsed =
+    seconds >= 60 ? `${Math.floor(seconds / 60)}m${seconds % 60}s` : `${seconds}s`
+  return `${task.label}… ${elapsed}`
+}
+const pullLabel = computed(() => taskLabel(pullTask.value, 'Pull'))
+const pushLabel = computed(() => taskLabel(pushTask.value, 'Push'))
+
+let alive = true
+onUnmounted(() => {
+  alive = false
+})
+
 const isSteward = computed(() => Boolean(status.value?.isSteward))
 const configured = computed(() => Boolean(status.value?.configured))
 const openCount = computed(
@@ -271,6 +314,7 @@ watch(
     clearSessionState()
     restoreGitFilters(id)
     loadAll()
+    adoptTasks()
   }
 )
 
@@ -278,6 +322,7 @@ onMounted(() => {
   // Before the first load, so a reload keeps this project's filters too.
   restoreGitFilters(projectId.value)
   loadAll()
+  adoptTasks()
 })
 
 async function loadProducts() {
@@ -299,21 +344,31 @@ async function loadProducts() {
     })
     return
   }
-  discovering.value = true
+  const startedIn = projectId.value
   try {
-    const items = await useApi<{ value: string; label: string }[]>(
-      `/api/projects/${projectId.value}/git-sync/products`,
+    const { promise } = taskStore.run(
       {
-        method: 'POST',
-        body: {
-          adapter: form.adapter,
-          remoteUrl: form.remoteUrl,
-          branch: form.branch || 'main',
-          credentialKind: form.credentialKind,
-          token: form.token,
-        },
-      }
+        type: 'git:products',
+        projectId: startedIn,
+        label: 'Discovering products',
+      },
+      () =>
+        useApi<{ value: string; label: string }[]>(
+          `/api/projects/${startedIn}/git-sync/products`,
+          {
+            method: 'POST',
+            body: {
+              adapter: form.adapter,
+              remoteUrl: form.remoteUrl,
+              branch: form.branch || 'main',
+              credentialKind: form.credentialKind,
+              token: form.token,
+            },
+          }
+        )
     )
+    const items = await promise
+    if (!alive || startedIn !== projectId.value) return
     productItems.value = items ?? []
     if (!productItems.value.some((item) => item.value === form.product)) {
       form.product = productItems.value[0]?.value ?? ''
@@ -326,8 +381,8 @@ async function loadProducts() {
         color: 'warning',
       })
     }
-  } finally {
-    discovering.value = false
+  } catch {
+    // useApi already showed the error.
   }
 }
 
@@ -409,8 +464,15 @@ function isPullBulkSelectable(c: PullCandidate) {
 
 function isPushRowSelectable(c: PushCandidate) {
   return (
-    c.eligible || c.reason === GitSyncPushReason.REMOTE_CHANGED
+    c.eligible ||
+    c.reason === GitSyncPushReason.REMOTE_CHANGED ||
+    c.reason === GitSyncPushReason.UNCHANGED
   )
+}
+
+/** Bulk select skips "Git is ahead" rows; those need a deliberate check. */
+function isPushBulkSelectable(c: PushCandidate) {
+  return c.eligible || c.reason === GitSyncPushReason.UNCHANGED
 }
 
 /** Files that still hold a row needing a decision. */
@@ -496,7 +558,7 @@ const pushReasonItems = [
   { label: 'All reasons', value: 'all' },
   { label: 'New key', value: GitSyncPushReason.NEW_KEY },
   { label: 'Changed', value: GitSyncPushReason.CHANGED },
-  { label: 'Unchanged', value: GitSyncPushReason.UNCHANGED },
+  { label: 'Unchanged (force push)', value: GitSyncPushReason.UNCHANGED },
   { label: 'No published text', value: GitSyncPushReason.NOT_PUBLISHED },
   { label: 'Auto draft key', value: GitSyncPushReason.DRAFT_KEY },
   { label: 'Cannot be written', value: GitSyncPushReason.UNWRITABLE },
@@ -506,7 +568,7 @@ const pushReasonItems = [
 const pushReasonLabel: Record<string, string> = {
   [GitSyncPushReason.NEW_KEY]: 'New key',
   [GitSyncPushReason.CHANGED]: 'Changed',
-  [GitSyncPushReason.UNCHANGED]: 'Unchanged since last push',
+  [GitSyncPushReason.UNCHANGED]: 'Unchanged since last push — check to force push',
   [GitSyncPushReason.NOT_PUBLISHED]: 'No published source text',
   [GitSyncPushReason.DRAFT_KEY]: 'Auto draft key',
   [GitSyncPushReason.UNWRITABLE]:
@@ -581,7 +643,7 @@ function selectVisiblePull(on: boolean) {
 }
 
 function selectVisiblePush(on: boolean) {
-  const ids = pushTableRows.value.filter((c) => c.eligible).map((c) => c.key)
+  const ids = pushTableRows.value.filter(isPushBulkSelectable).map((c) => c.key)
   if (on) {
     pushKeySel.value = [...new Set([...pushKeySel.value, ...ids])]
     return
@@ -600,7 +662,7 @@ function pullHeaderChecked(): boolean | 'indeterminate' {
 }
 
 function pushHeaderChecked(): boolean | 'indeterminate' {
-  const ids = pushTableRows.value.filter((c) => c.eligible).map((c) => c.key)
+  const ids = pushTableRows.value.filter(isPushBulkSelectable).map((c) => c.key)
   if (!ids.length) return false
   const n = ids.filter((id) => pushKeySel.value.includes(id)).length
   if (n === 0) return false
@@ -1040,7 +1102,7 @@ const reviewTabItems = computed(() => [
       label:
         reviewMode.value === 'pull'
           ? pullTableRows.value.length
-          : pushTableRows.value.length,
+          : pushKeySel.value.length,
       color: 'neutral' as const,
       variant: 'subtle' as const,
     },
@@ -1168,82 +1230,145 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
-async function startPull() {
-  if (!validID(projectId.value)) return
-  pulling.value = true
+/**
+ * Shows a preview once its task settles. The page that started the task may
+ * be gone by then, so a later mount claims the result instead.
+ */
+async function settlePreview<T>(
+  taskId: string,
+  open: (preview: T) => Promise<void>
+) {
+  const startedIn = projectId.value
   try {
-    const preview = await useApi<PullPreview>(
-      `/api/projects/${projectId.value}/git-sync/pull/preview`,
-      { method: 'POST' }
-    )
-    if (!preview) return
-    pullPreview.value = preview
-    pushPreview.value = null
-    focusedId.value = null
-    const needsSeen = new Set(
-      preview.candidates
-        .filter((c) => c.decision === 'apply-theirs' || c.decision === 'conflict')
-        .map((c) => c.relPath)
-        .filter(Boolean)
-    )
-    pullFileSel.value = preview.files
-      .filter(
-        (f) =>
-          f.reason !== GitSyncPullReason.SEEN_FILE || needsSeen.has(f.relPath)
-      )
-      .map((f) => f.relPath)
-    // The preview opens and closes cards, and the key selection below
-    // depends on which keys still have one.
-    if ((preview.counts?.conflict ?? 0) > 0 || openCount.value > 0) {
-      await loadAll()
-    }
-    pullKeySel.value = preview.candidates
-      .filter(isPullBulkSelectable)
-      .map(candidateId)
-    pullQuery.value = ''
-    pullDecisionFilter.value = 'all'
-    conflictSel.value = []
-    reviewTab.value = conflicts.value.length ? 'conflicts' : 'changes'
-    if (preview.ignoredLocales?.length) {
-      toast.add({
-        title: 'Some Git locales were skipped',
-        description: `${preview.ignoredLocales.join(', ')} ${preview.ignoredLocales.length === 1 ? 'is' : 'are'} not in this project's locales. Add them in project settings to pull them.`,
-        color: 'neutral',
-      })
-    }
+    const preview = await taskStore.wait<T | undefined>(taskId)
     if (
-      !preview.candidates.some(
-        (c) => c.decision === 'apply-theirs' || c.decision === 'conflict'
-      )
+      !alive ||
+      startedIn !== projectId.value ||
+      !preview ||
+      !taskStore.claim(taskId)
     ) {
-      toast.add({
-        title: 'Nothing new to pull',
-        description: 'No new or changed files on the remote.',
-        color: 'neutral',
-      })
+      return
     }
+    await open(preview)
   } catch (error) {
-    await recoverFromSyncError(error)
-  } finally {
-    pulling.value = false
+    if (alive && startedIn === projectId.value) await recoverFromSyncError(error)
+  }
+}
+
+function adoptTasks() {
+  const pull = taskStore.adoptable('git:pull-preview', projectId.value)
+  if (pull) void settlePreview<PullPreview>(pull.id, openPullPreview)
+  const push = taskStore.adoptable('git:push-preview', projectId.value)
+  if (push) void settlePreview<PushPreview>(push.id, openPushPreview)
+  // An apply that outlived the page leaves this one's data behind.
+  for (const type of [
+    'git:pull-apply',
+    'git:push-apply',
+    'git:bulk-resolve',
+  ] as const) {
+    const running = taskStore.active(type, projectId.value)
+    const settled = running && taskStore.wait(running.id)
+    if (settled) {
+      void settled
+        .catch(() => {})
+        .then(() => {
+          if (alive) return loadAll()
+        })
+    }
+  }
+}
+
+async function startPull() {
+  if (!validID(projectId.value) || syncBusy.value) return
+  const { id } = taskStore.run<PullPreview | undefined>(
+    {
+      type: 'git:pull-preview',
+      projectId: projectId.value,
+      label: 'Pulling',
+      doneToast: {
+        title: 'Pull preview ready',
+        description: 'Open Git sync to review it.',
+      },
+    },
+    () =>
+      useApi<PullPreview>(
+        `/api/projects/${projectId.value}/git-sync/pull/preview`,
+        { method: 'POST' }
+      )
+  )
+  await settlePreview<PullPreview>(id, openPullPreview)
+}
+
+async function openPullPreview(preview: PullPreview) {
+  pullPreview.value = preview
+  pushPreview.value = null
+  focusedId.value = null
+  const needsSeen = new Set(
+    preview.candidates
+      .filter((c) => c.decision === 'apply-theirs' || c.decision === 'conflict')
+      .map((c) => c.relPath)
+      .filter(Boolean)
+  )
+  pullFileSel.value = preview.files
+    .filter(
+      (f) => f.reason !== GitSyncPullReason.SEEN_FILE || needsSeen.has(f.relPath)
+    )
+    .map((f) => f.relPath)
+  // The preview opens and closes cards, and the key selection below
+  // depends on which keys still have one.
+  if ((preview.counts?.conflict ?? 0) > 0 || openCount.value > 0) {
+    await loadAll()
+  }
+  pullKeySel.value = preview.candidates
+    .filter(isPullBulkSelectable)
+    .map(candidateId)
+  pullQuery.value = ''
+  pullDecisionFilter.value = 'all'
+  conflictSel.value = []
+  reviewTab.value = conflicts.value.length ? 'conflicts' : 'changes'
+  if (preview.ignoredLocales?.length) {
+    toast.add({
+      title: 'Some Git locales were skipped',
+      description: `${preview.ignoredLocales.join(', ')} ${preview.ignoredLocales.length === 1 ? 'is' : 'are'} not in this project's locales. Add them in project settings to pull them.`,
+      color: 'neutral',
+    })
+  }
+  if (
+    !preview.candidates.some(
+      (c) => c.decision === 'apply-theirs' || c.decision === 'conflict'
+    )
+  ) {
+    toast.add({
+      title: 'Nothing new to pull',
+      description: 'No new or changed files on the remote.',
+      color: 'neutral',
+    })
   }
 }
 
 async function confirmPull() {
   if (!validID(projectId.value) || !pullPreview.value) return
-  applying.value = true
   try {
-    const result = await useApi<PullApplyResult>(
-      `/api/projects/${projectId.value}/git-sync/pull/apply`,
+    const { promise } = taskStore.run(
       {
-        method: 'POST',
-        body: {
-          previewId: pullPreview.value.previewId,
-          selectedFiles: pullFileSel.value,
-          selectedKeys: pullKeySel.value,
-        },
-      }
+        type: 'git:pull-apply',
+        projectId: projectId.value,
+        label: 'Applying pull',
+      },
+      () =>
+        useApi<PullApplyResult>(
+          `/api/projects/${projectId.value}/git-sync/pull/apply`,
+          {
+            method: 'POST',
+            body: {
+              previewId: pullPreview.value!.previewId,
+              selectedFiles: pullFileSel.value,
+              selectedKeys: pullKeySel.value,
+            },
+          }
+        )
     )
+    const result = await promise
     const kept = result?.kept ?? 0
     const blocked = result?.blocked.length ?? 0
     const notes = [
@@ -1265,58 +1390,96 @@ async function confirmPull() {
     await loadAll()
   } catch (error) {
     await recoverFromSyncError(error)
-  } finally {
-    applying.value = false
   }
 }
 
 async function startPush() {
-  if (!validID(projectId.value)) return
-  pushing.value = true
-  try {
-    const preview = await useApi<PushPreview>(
-      `/api/projects/${projectId.value}/git-sync/push/preview`,
-      { method: 'POST' }
-    )
-    if (!preview) return
-    pushPreview.value = preview
-    pullPreview.value = null
-    focusedId.value = null
-    pushKeySel.value = preview.candidates
-      .filter((c) => c.eligible)
-      .map((c) => c.key)
-    pushReasonFilter.value = 'all'
-    pushQuery.value = ''
-    if ((preview.counts?.conflict ?? 0) > 0) {
-      await loadAll()
-    }
-    conflictSel.value = []
-    reviewTab.value = conflicts.value.length ? 'conflicts' : 'changes'
-  } catch (error) {
-    await recoverFromSyncError(error)
-  } finally {
-    pushing.value = false
+  if (!validID(projectId.value) || syncBusy.value) return
+  const { id } = taskStore.run<PushPreview | undefined>(
+    {
+      type: 'git:push-preview',
+      projectId: projectId.value,
+      label: 'Pushing',
+      doneToast: {
+        title: 'Push preview ready',
+        description: 'Open Git sync to review it.',
+      },
+    },
+    () =>
+      useApi<PushPreview>(
+        `/api/projects/${projectId.value}/git-sync/push/preview`,
+        { method: 'POST' }
+      )
+  )
+  await settlePreview<PushPreview>(id, openPushPreview)
+}
+
+async function openPushPreview(preview: PushPreview) {
+  pushPreview.value = preview
+  pullPreview.value = null
+  focusedId.value = null
+  pushKeySel.value = preview.candidates
+    .filter((c) => c.eligible)
+    .map((c) => c.key)
+  pushReasonFilter.value = 'all'
+  pushQuery.value = ''
+  if ((preview.counts?.conflict ?? 0) > 0) {
+    await loadAll()
   }
+  conflictSel.value = []
+  reviewTab.value = conflicts.value.length ? 'conflicts' : 'changes'
+}
+
+function requestPush() {
+  const forced = (pushPreview.value?.candidates ?? []).filter(
+    (c) =>
+      pushKeySel.value.includes(c.key) &&
+      (c.reason === GitSyncPushReason.UNCHANGED ||
+        c.reason === GitSyncPushReason.REMOTE_CHANGED)
+  )
+  if (!forced.length) {
+    confirmPush()
+    return
+  }
+  confirmModal.open({
+    mode: 'warning',
+    title: `Overwrite ${forced.length} key(s) on Git?`,
+    message:
+      'These keys are unchanged or newer on Git. Pushing replaces the Git text with the platform text.',
+    okText: 'Force push',
+    onOk: async (_mode: unknown, { close }: { close: () => void }) => {
+      close()
+      await confirmPush()
+    },
+  })
 }
 
 async function confirmPush() {
   if (!validID(projectId.value) || !pushPreview.value) return
-  applying.value = true
   try {
-    const result = await useApi<{
-      filename: string
-      count: number
-      pushed: boolean
-      skipped: { key: string; reason: string }[]
-      reconciled?: boolean
-      conflicts?: number
-    }>(`/api/projects/${projectId.value}/git-sync/push/apply`, {
-      method: 'POST',
-      body: {
-        previewId: pushPreview.value.previewId,
-        selectedKeys: pushKeySel.value,
+    const { promise } = taskStore.run(
+      {
+        type: 'git:push-apply',
+        projectId: projectId.value,
+        label: 'Applying push',
       },
-    })
+      () =>
+        useApi<{
+          filename: string
+          count: number
+          pushed: boolean
+          skipped: { key: string; reason: string }[]
+          reconciled?: boolean
+          conflicts?: number
+        }>(`/api/projects/${projectId.value}/git-sync/push/apply`, {
+          method: 'POST',
+          body: {
+            previewId: pushPreview.value!.previewId,
+            selectedKeys: pushKeySel.value,
+          },
+        })
+    )
+    const result = await promise
     const skipped = result.skipped?.length ?? 0
     const conflictsN = result.conflicts ?? 0
     toast.add({
@@ -1336,8 +1499,6 @@ async function confirmPush() {
     await loadAll()
   } catch (error) {
     await recoverFromSyncError(error)
-  } finally {
-    applying.value = false
   }
 }
 
@@ -1625,13 +1786,22 @@ function confirmBulkResolve(action: BulkAction) {
 
 async function bulkResolve(cards: IGitSyncConflictRow[], action: BulkAction) {
   if (!validID(projectId.value)) return
-  bulkResolving.value = true
+  const startedIn = projectId.value
   try {
-    const result = await useApi<GitSyncBulkResolveResult>(
-      `/api/projects/${projectId.value}/git-sync/conflicts/resolve`,
-      { method: 'POST', body: { ids: cards.map((c) => c.id), action } }
+    const { promise } = taskStore.run(
+      {
+        type: 'git:bulk-resolve',
+        projectId: startedIn,
+        label: 'Resolving conflicts',
+      },
+      () =>
+        useApi<GitSyncBulkResolveResult>(
+          `/api/projects/${startedIn}/git-sync/conflicts/resolve`,
+          { method: 'POST', body: { ids: cards.map((c) => c.id), action } }
+        )
     )
-    if (!result) return
+    const result = await promise
+    if (!result || !alive || startedIn !== projectId.value) return
     for (const row of result.resolved) {
       markPushCandidateResolved(row.key, row.locale, row.text)
       markPullCandidateResolved(row.key, row.locale)
@@ -1655,9 +1825,7 @@ async function bulkResolve(cards: IGitSyncConflictRow[], action: BulkAction) {
       color: notes.length ? 'warning' : 'success',
     })
   } catch (error) {
-    await recoverFromSyncError(error)
-  } finally {
-    bulkResolving.value = false
+    if (alive && startedIn === projectId.value) await recoverFromSyncError(error)
   }
 }
 
@@ -1745,8 +1913,9 @@ function openHistory() {
           size="sm"
           color="info"
           icon="i-lucide:arrow-down-to-line"
-          label="Pull"
+          :label="pullLabel"
           :loading="pulling"
+          :disabled="syncBusy"
           :ui="{ label: 'whitespace-nowrap' }"
           @click="startPull"
         />
@@ -1761,9 +1930,9 @@ function openHistory() {
             size="sm"
             color="primary"
             icon="i-lucide:arrow-up-to-line"
-            label="Push"
+            :label="pushLabel"
             :loading="pushing"
-            :disabled="openCount > 0"
+            :disabled="openCount > 0 || syncBusy"
             :ui="{ label: 'whitespace-nowrap' }"
             @click="startPush"
           />
@@ -2006,7 +2175,7 @@ function openHistory() {
             color="primary"
             :loading="applying"
             :disabled="!pushCanConfirm"
-            @click="confirmPush"
+            @click="requestPush"
           >
             Commit push ({{ pushKeySel.length }})
           </UButton>

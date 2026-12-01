@@ -309,6 +309,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 // ── Data ───────────────────────────────────────────────────────────────────
 
 let scanTimer: ReturnType<typeof setTimeout> | null = null
+const taskStore = useTaskStore()
 let autoRescans = 0
 /** Bumped per report request; an older response is dropped. */
 let reportSeq = 0
@@ -405,6 +406,21 @@ function watchScan() {
   stopScanWatch()
   const id = projectId.value
   if (!validID(id)) return
+  taskStore.track({
+    type: 'consistency:scan',
+    projectId: id,
+    label: 'Consistency scan',
+    poll: async () => {
+      const status = await useApi<ScanStatus>(
+        `/api/projects/${id}/consistency/scan`,
+      )
+      if (status.state === 'running') return { done: false }
+      return {
+        done: true,
+        error: status.state === 'failed' ? status.error : undefined,
+      }
+    },
+  })
   scanTimer = setTimeout(async () => {
     scanTimer = null
     try {

@@ -89,10 +89,10 @@ export function useAiTranslateRun(projectId: Ref<ID>) {
   const counts = ref<AiRunCounts>({ ...EMPTY_COUNTS })
   const capped = ref(0)
   const model = ref('')
+  const taskStore = useTaskStore()
   let source: EventSource | null = null
 
   const base = () => `/api/projects/${projectId.value}/ai/translate`
-
   function close() {
     source?.close()
     source = null
@@ -109,6 +109,16 @@ export function useAiTranslateRun(projectId: Ref<ID>) {
     jobId.value = id
     state.value = 'running'
     items.value = []
+    const startedIn = projectId.value
+    taskStore.track({
+      type: 'ai:translate',
+      projectId: startedIn,
+      label: 'AI translating',
+      doneToast: {
+        title: 'AI translation finished',
+        description: 'Open Translations to review it.',
+      },
+    })
     source = new EventSource(`${base()}/${id}`)
     source.addEventListener('item', (event) => {
       upsert(JSON.parse((event as MessageEvent<string>).data))
@@ -120,6 +130,7 @@ export function useAiTranslateRun(projectId: Ref<ID>) {
       const data = JSON.parse((event as MessageEvent<string>).data)
       counts.value = data
       state.value = data.state
+      taskStore.settle('ai:translate', startedIn, { ok: true })
       // The server ends the stream; left open, EventSource would reconnect.
       close()
     })
@@ -154,6 +165,7 @@ export function useAiTranslateRun(projectId: Ref<ID>) {
     close()
     await useApi(`${base()}/${jobId.value}`, { method: 'DELETE' })
     state.value = 'cancelled'
+    taskStore.settle('ai:translate', projectId.value, { ok: true })
   }
 
   async function retry() {
@@ -194,7 +206,10 @@ export function useAiTranslateRun(projectId: Ref<ID>) {
     capped.value = 0
   }
 
-  onScopeDispose(close)
+  // A running job keeps its stream open past the page, so the task still ends.
+  onScopeDispose(() => {
+    if (state.value !== 'running') close()
+  })
 
   return {
     state,

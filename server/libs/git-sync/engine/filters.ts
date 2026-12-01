@@ -151,11 +151,15 @@ export function isPushEligible(reason: GitSyncPushReason): boolean {
 }
 
 /**
- * Remote-ahead keys are not proposed, but the user may check them to
- * overwrite Git with platform published.
+ * Remote-ahead and unchanged keys are not proposed, but the user may check
+ * them to overwrite Git with platform published (a force push).
  */
 export function isPushSelectable(reason: GitSyncPushReason): boolean {
-  return isPushEligible(reason) || reason === GitSyncPushReason.REMOTE_CHANGED
+  return (
+    isPushEligible(reason) ||
+    reason === GitSyncPushReason.REMOTE_CHANGED ||
+    reason === GitSyncPushReason.UNCHANGED
+  )
 }
 
 /** Reasons that make a pull file selected by default. */

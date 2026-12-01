@@ -1368,9 +1368,9 @@ async function applyPushUnderLease(params: ApplyPushParams) {
             })
             break
           case GitSyncPushReason.REMOTE_CHANGED:
+          case GitSyncPushReason.UNCHANGED:
             if (picked) wanted[row.key] = text
             break
-          case GitSyncPushReason.UNCHANGED:
           case GitSyncPushReason.NOT_PUBLISHED:
           case GitSyncPushReason.DRAFT_KEY:
           case GitSyncPushReason.UNWRITABLE:
