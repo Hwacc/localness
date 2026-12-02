@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import TaskProvider from '~/providers/TaskProvider.vue'
-
 const route = useRoute()
 const { loggedIn } = useUserSession()
 const projectStore = useProjectStore()
@@ -80,8 +78,7 @@ const navItems = [
 
 <template>
   <div class="h-screen bg-default">
-    <TaskProvider>
-      <div class="h-full grid grid-cols-[3.125rem_1fr] overflow-y-hidden">
+    <div class="h-full grid grid-cols-[3.125rem_1fr] overflow-y-hidden">
         <div
           class="flex flex-col items-center h-full px-1 py-2 border-r border-default bg-default"
         >
@@ -138,6 +135,5 @@ const navItems = [
           </div>
         </div>
       </div>
-    </TaskProvider>
   </div>
 </template>

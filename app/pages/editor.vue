@@ -6,8 +6,6 @@ import EditorProvider, {
 } from '~/providers/EditorProvider.vue'
 import AlertModal from '~/components/modals/AlertModal.vue'
 import { DEFAULT_LINE_COLOR, DEFAULT_LINE_WIDTH } from '#shared/constants'
-import { injectTaskContext } from '~/providers/TaskProvider.vue'
-import { Task } from '~/libs/task-queue'
 import { TranslationLinkModal } from '#components'
 import {
   entryMatchesReleaseFilter,
@@ -29,7 +27,7 @@ const { curProject, curReleaseFilter, curReleases, releaseScope, releaseScopeOve
 const tagStore = useTagStore()
 const ossImage = useOSSImage()
 const autoSave = useAutoSave()
-const taskContext = injectTaskContext()
+const taskStore = useTaskStore()
 const translationGenerator = useTranslationGenerator()
 const { addViewedRelease } = useLinkRelease()
 
@@ -184,6 +182,22 @@ watch(
     if (id === prev) return
     await autoSave.ask()
     editor.value?.clear()
+  }
+)
+
+// A link followed while the editor is already open (e.g. from the task list).
+watch(
+  () => [route.query.pageId, route.query.tagId],
+  async ([pageId, tagId]) => {
+    if (pageId == null && tagId == null) return
+    const samePage = String(pageId) === String(curPage.value.id)
+    await applyEditorDeepLink()
+    if (!samePage || !validID(pendingTagId.value)) return
+    // The canvas is not reloaded for the same page, so select the box now.
+    revealPendingTag()
+    await nextTick()
+    editor.value?.selectTagById(pendingTagId.value)
+    pendingTagId.value = undefined
   }
 )
 
@@ -343,7 +357,16 @@ onMounted(async () => {
   editor.value.asyncOn<{ image: string; tag: ITag }>(
     'async-tag-ocr',
     async ({ success, fail, payload }) => {
-      const ocrTask = new Task(
+      const { promise } = taskStore.run(
+        {
+          type: 'editor:ocr',
+          projectId: projectStore.curProject.id,
+          label: 'Tag OCR',
+          detail: `Page “${curPage.value.name}” · tag #${payload.tag.id}`,
+          path: `/editor?pageId=${payload.tag.pageID}&tagId=${payload.tag.id}`,
+          // The self-hosted OCR runs one request at a time and the gateway rejects extras.
+          lane: 'ocr',
+        },
         async () => {
           try {
             const { image, tag } = payload
@@ -362,14 +385,12 @@ onMounted(async () => {
             } else success(undefined)
           } catch (error) {
             fail(error)
+            throw error
           }
-        },
-        {
-          name: 'Tag OCR',
-          description: 'Generating translation for tag',
         }
       )
-      taskContext.push(ocrTask)
+      // The failure is already on the task and reported through `fail`.
+      promise.catch(() => {})
     }
   )
 

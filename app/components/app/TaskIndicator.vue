@@ -75,9 +75,12 @@ function openTask(task: AppTask) {
             class="flex items-center gap-2 px-3 py-2"
           >
             <UIcon name="i-lucide:loader-circle" class="size-4 animate-spin text-primary" />
-            <span class="flex-1 min-w-0 truncate">
-              {{ task.label }}<template v-if="task.projectName"> · {{ task.projectName }}</template>
-            </span>
+            <div class="flex-1 min-w-0">
+              <p class="truncate">
+                {{ task.label }}<template v-if="task.projectName"> · {{ task.projectName }}</template>
+              </p>
+              <p v-if="task.detail" class="text-xs text-muted truncate">{{ task.detail }}</p>
+            </div>
             <span class="text-xs text-muted tabular-nums">{{ elapsed(task) }}</span>
           </li>
           <li v-for="task in finished" :key="task.id" class="px-3 py-2">
@@ -87,9 +90,12 @@ function openTask(task: AppTask) {
                 :class="task.status === 'success' ? 'text-success' : 'text-error'"
                 class="size-4"
               />
-              <span class="flex-1 min-w-0 truncate">
-                {{ task.label }}<template v-if="task.projectName"> · {{ task.projectName }}</template>
-              </span>
+              <div class="flex-1 min-w-0">
+                <p class="truncate">
+                  {{ task.label }}<template v-if="task.projectName"> · {{ task.projectName }}</template>
+                </p>
+                <p v-if="task.detail" class="text-xs text-muted truncate">{{ task.detail }}</p>
+              </div>
               <span class="text-xs text-muted">{{ ago(task) }}</span>
             </div>
             <p v-if="task.error" class="mt-1 text-xs text-muted line-clamp-2">

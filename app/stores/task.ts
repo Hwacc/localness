@@ -7,6 +7,7 @@ export type TaskType =
   | 'git:products'
   | 'ai:translate'
   | 'consistency:scan'
+  | 'editor:ocr'
 
 export type TaskStatus = 'running' | 'success' | 'failed'
 
@@ -24,6 +25,7 @@ export interface AppTask {
   projectName: string
   /** Route the task was started from, for "Open". */
   path: string
+  detail?: string
   error?: string
   /** Set once the indicator popover has shown a failure. */
   seen: boolean
@@ -33,6 +35,12 @@ export interface TaskMeta {
   type: TaskType
   projectId: ID
   label: string
+  /** Tasks sharing a lane run one at a time, in the order they were started. */
+  lane?: string
+  /** One line under the label in the task list. */
+  detail?: string
+  /** Where "Open" goes; defaults to the route the task was started from. */
+  path?: string
   /** Toast shown when the task finishes while the user is on another route. */
   doneToast?: { title: string; description?: string }
   /**
@@ -70,6 +78,7 @@ export const useTaskStore = defineStore('task', () => {
   const toast = useToast()
   const tasks = ref<AppTask[]>([])
   const promises = new Map<string, Promise<unknown>>()
+  const lanes = new Map<string, Promise<unknown>>()
   const origins = new Map<
     string,
     { name: unknown; doneToast?: TaskMeta['doneToast'] }
@@ -90,7 +99,8 @@ export const useTaskStore = defineStore('task', () => {
       startedAt: Date.now(),
       claimed: false,
       projectName,
-      path: router.currentRoute.value.fullPath,
+      path: meta.path ?? router.currentRoute.value.fullPath,
+      detail: meta.detail,
       seen: false,
     })
     const stored = tasks.value[tasks.value.length - 1]!
@@ -103,7 +113,7 @@ export const useTaskStore = defineStore('task', () => {
   }
 
   function pollUntilDone(stored: AppTask, poll: NonNullable<TaskMeta['poll']>) {
-    const timer = setInterval(async () => {
+    const timer: ReturnType<typeof setInterval> = setInterval(async () => {
       if (stored.status !== 'running') return clearInterval(timer)
       const next = await poll().catch(() => ({ done: false }) as const)
       if (!next.done || stored.status !== 'running') return
@@ -146,7 +156,12 @@ export const useTaskStore = defineStore('task', () => {
 
   function run<T>(meta: TaskMeta, fn: () => Promise<T>) {
     const stored = create(meta)
-    const promise = fn().then(
+    const previous = meta.lane ? lanes.get(meta.lane) : undefined
+    const start = () => {
+      stored.startedAt = Date.now()
+      return fn()
+    }
+    const promise = (previous ? previous.then(start, start) : start()).then(
       (result) => {
         succeed(stored, result)
         return result
@@ -156,6 +171,12 @@ export const useTaskStore = defineStore('task', () => {
         throw error
       }
     )
+    if (meta.lane) {
+      lanes.set(
+        meta.lane,
+        promise.catch(() => {})
+      )
+    }
     promises.set(stored.id, promise)
     return { id: stored.id, promise }
   }
