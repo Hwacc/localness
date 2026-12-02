@@ -51,8 +51,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # Cursor summarises the commits; falls back to the plain list on any failure.
       - name: Generate notes
-        run: sh .github/scripts/release-notes.sh > notes.md
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+        run: sh .github/scripts/generate-notes.sh > notes.md
 
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -64,7 +71,7 @@ jobs:
   # on the default branch is what the next checkout sees. Pre-releases skip it:
   # an rc cut from a dev branch must not touch the default branch.
   version:
-    needs: check
+    needs: [check, changelog]
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -78,11 +85,16 @@ jobs:
       - name: Set package.json from tag
         run: sh .github/scripts/set-package-version.sh "${GITHUB_REF_NAME}"
 
+      - name: Add release notes to CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "${GITHUB_REF_NAME}" --json body --jq .body | sh .github/scripts/update-changelog.sh "${GITHUB_REF_NAME}"
+
       - name: Commit version on default branch
         run: |
-          git add package.json
+          git add package.json CHANGELOG.md
           if git diff --staged --quiet; then
-            echo "package.json already at ${GITHUB_REF_NAME#v}"
+            echo "package.json and CHANGELOG.md already at ${GITHUB_REF_NAME#v}"
             exit 0
           fi
           git config user.name 'github-actions[bot]'

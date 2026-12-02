@@ -1,0 +1,59 @@
+// Print grouped, user-facing release notes for $GITHUB_REF_NAME.
+// Exits non-zero on any failure so the caller can fall back to release-notes.sh.
+import { execFileSync } from 'node:child_process'
+import { Agent } from '@cursor/sdk'
+
+const repoDir = process.env.REPO_DIR ?? process.cwd()
+const tag = process.env.GITHUB_REF_NAME
+const apiKey = process.env.CURSOR_API_KEY
+if (!tag || !apiKey) {
+  console.error('GITHUB_REF_NAME and CURSOR_API_KEY are required')
+  process.exit(1)
+}
+
+const git = (...args) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' }).trim()
+
+const prev = git('tag', '--list', 'v*.*.*', '--sort=-version:refname')
+  .split('\n')
+  .find((t) => t && t !== tag)
+const range = prev ? `${prev}..${tag}` : tag
+const commits = git(
+  'log',
+  '--no-merges',
+  '--pretty=format:%s',
+  range,
+)
+  .split('\n')
+  .filter((s) => /^(feat|fix|perf)(\(.+\))?!?:/.test(s))
+
+if (commits.length === 0) {
+  console.error('no feat/fix/perf commits in range')
+  process.exit(1)
+}
+
+const prompt = `You write release notes for "Localness", a tool for designers and developers (screenshot tagging, i18n key store, Git hand-off to a TMS).
+
+Rewrite these Conventional Commit subjects as concise, user-facing release notes in English.
+
+Rules:
+- Group by theme using "### " headings. Prefer these when they apply: AI & Translation, Keys & Namespaces, API / Contract / MCP, Editor & Tags, Git Sync, Projects & Operations. Add or drop groups as the commits require.
+- One short bullet per user-visible change. Merge related commits into one bullet. Drop internal refactors and wording that only makes sense to developers.
+- Fixes go under the group they belong to, phrased as what now works.
+- No commit hashes, no scopes, no preamble, no closing remarks.
+- Output only markdown.
+
+Commits:
+${commits.map((c) => `- ${c}`).join('\n')}`
+
+const result = await Agent.prompt(prompt, {
+  apiKey,
+  model: { id: 'auto' },
+  local: { cwd: repoDir },
+})
+
+if (result.status !== 'finished' || !result.result?.trim()) {
+  console.error(`agent run ended with status ${result.status}`)
+  process.exit(1)
+}
+
+process.stdout.write(`${result.result.trim()}\n`)
