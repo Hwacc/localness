@@ -1,13 +1,16 @@
-// Print grouped, user-facing release notes for $GITHUB_REF_NAME.
+// Print grouped, user-facing release notes for $GITHUB_REF_NAME into $OUT_FILE.
 // Exits non-zero on any failure so the caller can fall back to release-notes.sh.
+// Output goes to a file because the SDK logs to stdout.
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { Agent } from '@cursor/sdk'
 
 const repoDir = process.env.REPO_DIR ?? process.cwd()
 const tag = process.env.GITHUB_REF_NAME
 const apiKey = process.env.CURSOR_API_KEY
-if (!tag || !apiKey) {
-  console.error('GITHUB_REF_NAME and CURSOR_API_KEY are required')
+const outFile = process.env.OUT_FILE
+if (!tag || !apiKey || !outFile) {
+  console.error('GITHUB_REF_NAME, CURSOR_API_KEY and OUT_FILE are required')
   process.exit(1)
 }
 
@@ -31,7 +34,7 @@ const commits = git(
   .filter((s) => s && !s.startsWith('chore: set package.json version'))
 
 if (commits.length === 0) {
-  console.log('No user-facing changes.')
+  writeFileSync(outFile, 'No user-facing changes.\n')
   process.exit(0)
 }
 
@@ -68,4 +71,6 @@ if (result.status !== 'finished' || !result.result?.trim()) {
   process.exit(1)
 }
 
-process.stdout.write(`${result.result.trim()}\n`)
+writeFileSync(outFile, `${result.result.trim()}\n`)
+// The SDK may keep handles open; exit explicitly once the file is written.
+process.exit(0)

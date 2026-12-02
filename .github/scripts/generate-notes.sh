@@ -10,10 +10,11 @@ if [ -n "${CURSOR_API_KEY:-}" ]; then
   work=$(mktemp -d)
   cp "$here/changelog-ai.mjs" "$work/"
   if (cd "$work" && npm init -y >/dev/null && npm install --silent @cursor/sdk) >&2 \
-    && body=$(cd "$work" && REPO_DIR="$repo" node changelog-ai.mjs); then
+    && (cd "$work" && REPO_DIR="$repo" OUT_FILE="$work/body.md" node changelog-ai.mjs >&2) \
+    && [ -s "$work/body.md" ]; then
     echo "## ${GITHUB_REF_NAME}"
     echo
-    echo "$body"
+    cat "$work/body.md"
     echo
     echo "Full history: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
     exit 0
