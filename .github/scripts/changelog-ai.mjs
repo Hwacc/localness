@@ -47,11 +47,17 @@ Rules:
 Commits:
 ${commits.map((c) => `- ${c}`).join('\n')}`
 
-const result = await Agent.prompt(prompt, {
-  apiKey,
-  model: { id: 'auto' },
-  local: { cwd: repoDir },
-})
+let result
+try {
+  result = await Agent.prompt(prompt, {
+    apiKey,
+    model: { id: 'auto' },
+    local: { cwd: repoDir },
+  })
+} catch (err) {
+  console.error(`agent failed: ${err?.name}: ${err?.message} (status=${err?.status}, code=${err?.code}, endpoint=${err?.endpoint})`)
+  process.exit(1)
+}
 
 if (result.status !== 'finished' || !result.result?.trim()) {
   console.error(`agent run ended with status ${result.status}`)
