@@ -21,6 +21,7 @@ export interface IGitSettingsForm {
   token: string
   remoteUrl: string
   branch: string
+  autoPull: boolean
 }
 
 defineProps<{
@@ -86,6 +87,13 @@ const form = defineModel<IGitSettingsForm>('form', { required: true })
           :can-discover="canDiscover"
           @load-products="emit('load-products')"
         />
+        <UFormField
+          label="Auto pull"
+          name="autoPull"
+          help="Checks the remote on a schedule (every 2 hours by default) and prepares the conflict cards when it changes. Nothing is applied until you run Pull."
+        >
+          <USwitch v-model="form.autoPull" />
+        </UFormField>
         <UButton
           class="w-full justify-center"
           :loading="saving"
