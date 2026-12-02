@@ -24,18 +24,20 @@ const commits = git(
   range,
 )
   .split('\n')
-  .filter((s) => /^(feat|fix|perf)(\(.+\))?!?:/.test(s))
+  .filter((s) => s && !s.startsWith('chore: set package.json version'))
 
 if (commits.length === 0) {
-  console.error('no feat/fix/perf commits in range')
-  process.exit(1)
+  console.log('No user-facing changes.')
+  process.exit(0)
 }
 
 const prompt = `You write release notes for "Localness", a tool for designers and developers (screenshot tagging, i18n key store, Git hand-off to a TMS).
 
-Rewrite these Conventional Commit subjects as concise, user-facing release notes in English.
+Rewrite these commit subjects as concise, user-facing release notes in English.
 
 Rules:
+- Skip internal changes (chore, refactor, docs, ci, test, style, tooling) unless they change what users or API clients see.
+- If nothing is user-visible, output exactly: No user-facing changes.
 - Group by theme using "### " headings. Prefer these when they apply: AI & Translation, Keys & Namespaces, API / Contract / MCP, Editor & Tags, Git Sync, Projects & Operations. Add or drop groups as the commits require.
 - One short bullet per user-visible change. Merge related commits into one bullet. Drop internal refactors and wording that only makes sense to developers.
 - Fixes go under the group they belong to, phrased as what now works.
