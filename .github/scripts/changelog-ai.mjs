@@ -13,9 +13,13 @@ if (!tag || !apiKey) {
 
 const git = (...args) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' }).trim()
 
-const prev = git('tag', '--list', 'v*.*.*', '--sort=-version:refname')
+// versionsort.suffix makes v1.0.0 sort above v1.0.0-rc.N. The base is the tag just
+// below the current one; a stable release skips pre-releases so it covers the whole cycle.
+const stable = !tag.includes('-')
+const tags = git('-c', 'versionsort.suffix=-', 'tag', '--list', 'v*.*.*', '--sort=-version:refname')
   .split('\n')
-  .find((t) => t && t !== tag)
+  .filter((t) => t && !(stable && t.includes('-')))
+const prev = tags[tags.indexOf(tag) + 1]
 const range = prev ? `${prev}..${tag}` : tag
 const commits = git(
   'log',

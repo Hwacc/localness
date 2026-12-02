@@ -8,9 +8,19 @@ if [ -z "$tag" ]; then
   exit 1
 fi
 
+case "$tag" in
+  *-*) only_stable='' ;;
+  *) only_stable=1 ;;
+esac
+
+# versionsort.suffix makes v1.0.0 sort above v1.0.0-rc.N. The base is the tag just
+# below the current one; a stable release skips pre-releases so it covers the whole cycle.
 prev=$(
-  git tag --list 'v*.*.*' --sort=-version:refname \
-    | awk -v cur="$tag" '$0 != cur { print; exit }'
+  git -c versionsort.suffix=- tag --list 'v*.*.*' --sort=-version:refname \
+    | awk -v cur="$tag" -v stable="$only_stable" '
+        stable && index($0, "-") { next }
+        found { print; exit }
+        $0 == cur { found = 1 }'
 )
 
 echo "## ${tag}"
