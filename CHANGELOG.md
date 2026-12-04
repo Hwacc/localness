@@ -8,6 +8,11 @@ here after the tag is pushed; earlier history lives in `git log`.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-04
+
+### Keys & Namespaces
+- Project export now supports release filtering, keeps key selections across filters and pages, and only includes keys with published source-locale text
+
 ## [0.5.5] - 2026-12-02
 
 ### Git Sync
