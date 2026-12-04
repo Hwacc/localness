@@ -1,15 +1,29 @@
 <script setup lang="ts">
-import type { CheckboxGroupItem } from '@nuxt/ui'
-import { compact } from 'lodash-es'
-import { DEFAULT_LOCALE_FALLBACK, TRANSLATION_LANGUAGES } from '#shared/constants'
+import { DEFAULT_LOCALE_FALLBACK, I18nKeyStatusFilter } from '#shared/constants'
 import { parseLocales } from '#shared/utils'
 import { exportBundleName } from '#shared/utils/file'
-import { releaseNameForExport } from '#shared/utils/release'
+import {
+  releaseFilterLabel,
+  releaseNameForExport,
+  type ReleaseFilterValue,
+} from '#shared/utils/release'
 import { TaskState } from '~/libs/task-queue/types'
 import { useDebounceFn } from '@vueuse/core'
 
+/*
+ * Two independent axes: keys decide the rows, and screenshots follow the keys.
+ * Pages never narrow the key list.
+ */
+
 const { $dayjs } = useNuxtApp()
 const projectStore = useProjectStore()
+const router = useRouter()
+
+const emit = defineEmits<{
+  close: [boolean]
+}>()
+
+const projectId = computed(() => projectStore.curProject.id)
 
 /** Column set and order follow the project, same as the Translations table. */
 const projectLocales = computed(() =>
@@ -22,22 +36,88 @@ const fallbackLocale = computed(
 )
 
 const state = reactive({
-  selectedPages:
-    projectStore.curProject?.pages?.map((page) => page.id + '') || [],
+  releaseFilter: projectStore.curReleaseFilter as ReleaseFilterValue,
   selectedKeyIds: [] as number[],
-  selectedLocales: [] as string[],
+  selectedLocales: [...projectLocales.value],
   includeFallbackLocale: true,
   fileFormat: ['xlsx'] as ('xlsx' | 'json')[],
+  /** Unchecked screenshots; kept as exclusions so re-deriving pages keeps them off. */
+  excludedPageIds: [] as string[],
 })
 
-state.selectedLocales = [...projectLocales.value]
+const releaseItems = computed(() => [
+  { label: 'All releases', value: 'all' as ReleaseFilterValue },
+  { label: 'Unassigned', value: 'unassigned' as ReleaseFilterValue },
+  ...(projectStore.curReleases ?? []).map((release) => ({
+    label: release.name,
+    value: Number(release.id) as ReleaseFilterValue,
+  })),
+])
 
-const selectedPageIds = computed(() =>
-  state.selectedPages.map((id) => Number(id)).filter(Number.isInteger)
+const releaseLabel = computed(() =>
+  releaseFilterLabel(state.releaseFilter, projectStore.curReleases)
 )
 
-function localeLabel(code: string) {
-  return TRANSLATION_LANGUAGES.find((l) => l.value === code)?.short ?? code
+const scopeTotal = ref(0)
+const unpublishedCount = ref(0)
+const scopeLoading = ref(false)
+const customizing = ref(false)
+
+function releaseQuery(): Record<string, string> {
+  const filter = state.releaseFilter
+  if (filter === 'unassigned') return { unassigned: '1' }
+  if (typeof filter === 'number') return { releaseId: String(filter) }
+  return {}
+}
+
+async function scopeIds(exportable: boolean) {
+  const res = await useApi<{ ids: number[] }>(
+    `/api/projects/${projectId.value}/i18n-keys`,
+    {
+      query: {
+        idsOnly: '1',
+        // Fully published only: a pending edit or a draft is not ready to hand off.
+        ...(exportable
+          ? { exportable: '1', status: I18nKeyStatusFilter.PUBLISHED }
+          : {}),
+        ...releaseQuery(),
+      },
+    }
+  )
+  return res?.ids ?? []
+}
+
+/** The default pick: every fully published key in the release. */
+async function selectScope() {
+  if (!validID(projectId.value)) return
+  scopeLoading.value = true
+  try {
+    const [exportable, all] = await Promise.all([
+      scopeIds(true),
+      scopeIds(false),
+    ])
+    state.selectedKeyIds = exportable
+    scopeTotal.value = exportable.length
+    unpublishedCount.value = all.length - exportable.length
+  } finally {
+    scopeLoading.value = false
+  }
+}
+
+const customized = computed(
+  () => state.selectedKeyIds.length !== scopeTotal.value
+)
+
+watch(
+  () => state.releaseFilter,
+  () => selectScope()
+)
+
+onMounted(() => selectScope())
+
+function openTranslations() {
+  emit('close', false)
+  void router.push('/translations')
 }
 
 function toggleLocale(code: string) {
@@ -46,7 +126,7 @@ function toggleLocale(code: string) {
   else state.selectedLocales.push(code)
 }
 
-/** Locale columns as the server will build them, for the summary line. */
+/** Locale columns as the server will build them. */
 const localeColumns = computed(() => {
   const picked = projectLocales.value.filter((code) =>
     state.selectedLocales.includes(code)
@@ -60,6 +140,89 @@ const localeColumns = computed(() => {
   }
   return picked
 })
+
+const fileItems = [
+  {
+    label: 'XLSX',
+    value: 'xlsx',
+    icon: 'i-vscode-icons:file-type-excel',
+    hint: 'One row per tag, plus one annotated screenshot per page',
+  },
+  {
+    label: 'JSON',
+    value: 'json',
+    icon: 'i-vscode-icons:file-type-json',
+    hint: 'Flat { key: text } per locale, no screenshots',
+  },
+] as const
+
+function toggleFileFormat(val: 'xlsx' | 'json') {
+  const index = state.fileFormat.indexOf(val)
+  if (index > -1) state.fileFormat.splice(index, 1)
+  else state.fileFormat.push(val)
+}
+
+const wantsXlsx = computed(() => state.fileFormat.includes('xlsx'))
+
+type CandidatePage = {
+  id: number
+  name: string
+  updatedAt: string
+  tagCount: number
+}
+
+const candidatePages = ref<CandidatePage[]>([])
+const pagesLoading = ref(false)
+
+async function loadPages() {
+  if (!validID(projectId.value) || !state.selectedKeyIds.length) {
+    candidatePages.value = []
+    return
+  }
+  pagesLoading.value = true
+  try {
+    candidatePages.value =
+      (await useApi<CandidatePage[]>(
+        `/api/projects/${projectId.value}/export/pages`,
+        { method: 'POST', body: { keyIds: state.selectedKeyIds } }
+      )) ?? []
+  } finally {
+    pagesLoading.value = false
+  }
+}
+
+const selectedPages = computed<string[]>({
+  get: () =>
+    candidatePages.value
+      .map((page) => String(page.id))
+      .filter((id) => !state.excludedPageIds.includes(id)),
+  set: (ids) => {
+    state.excludedPageIds = candidatePages.value
+      .map((page) => String(page.id))
+      .filter((id) => !ids.includes(id))
+  },
+})
+
+const allPagesChecked = computed<boolean | 'indeterminate'>({
+  get: () => {
+    const n = selectedPages.value.length
+    if (!n) return false
+    return n === candidatePages.value.length ? true : 'indeterminate'
+  },
+  set: (on) => {
+    selectedPages.value = on
+      ? candidatePages.value.map((page) => String(page.id))
+      : []
+  },
+})
+
+const pageItems = computed(() =>
+  candidatePages.value.map((page) => ({
+    label: page.name,
+    value: String(page.id),
+    description: `${page.tagCount} tag(s) · updated ${$dayjs(page.updatedAt).format('YYYY-MM-DD')}`,
+  }))
+)
 
 type ExportSummary = {
   keys: number
@@ -76,7 +239,7 @@ const summaryLoading = ref(false)
 
 function selectionBody() {
   return {
-    pages: state.selectedPages,
+    pages: wantsXlsx.value ? selectedPages.value : [],
     keyIds: state.selectedKeyIds,
     locales: state.selectedLocales,
     includeFallbackLocale: state.includeFallbackLocale,
@@ -84,7 +247,7 @@ function selectionBody() {
 }
 
 async function loadSummary() {
-  if (!validID(projectStore.curProject.id) || !state.selectedKeyIds.length) {
+  if (!validID(projectId.value) || !state.selectedKeyIds.length) {
     summary.value = null
     return
   }
@@ -92,7 +255,7 @@ async function loadSummary() {
   try {
     summary.value =
       (await useApi<ExportSummary>(
-        `/api/projects/${projectStore.curProject.id}/export/summary`,
+        `/api/projects/${projectId.value}/export/summary`,
         { method: 'POST', body: selectionBody() }
       )) ?? null
   } finally {
@@ -100,241 +263,94 @@ async function loadSummary() {
   }
 }
 
+const pagesDebounced = useDebounceFn(loadPages, 300)
 const summaryDebounced = useDebounceFn(loadSummary, 300)
 
 watch(
+  () => state.selectedKeyIds,
+  () => {
+    void pagesDebounced()
+    void summaryDebounced()
+  }
+)
+watch(
   () => [
-    state.selectedKeyIds.length,
     state.selectedLocales.length,
     state.includeFallbackLocale,
-    selectedPageIds.value.length,
+    selectedPages.value.length,
+    wantsXlsx.value,
   ],
   () => summaryDebounced()
 )
+
+const steps = [
+  { title: 'Scope', icon: 'i-lucide:tag', slot: 'scope' },
+  { title: 'Output', icon: 'i-lucide:file-output', slot: 'output' },
+  { title: 'Export', icon: 'i-lucide:hard-drive-download', slot: 'export' },
+]
 
 const curStep = ref(0)
 const stepper = useTemplateRef<any>('stepper')
 const exporter = useProjectExport()
 
-/* A release is resolved into the selection the export already takes, so no export rule changes. */
-const releaseScoped = computed(() => projectStore.curReleaseFilter !== 'all')
-const releaseLabel = computed(() =>
-  releaseFilterLabel(projectStore.curReleaseFilter, projectStore.curReleases)
-)
-
-const applyingRelease = ref(false)
-
-async function applyReleaseScope() {
-  const filter = projectStore.curReleaseFilter
-  const projectId = projectStore.curProject.id
-  if (!releaseScoped.value || !validID(projectId)) return
-  applyingRelease.value = true
-  try {
-    state.selectedPages = (projectStore.curProject.pages ?? [])
-      .filter((page) => pageMatchesReleaseFilter(page, filter))
-      .map((page) => page.id + '')
-    // `idsOnly` is the endpoint's "select all matching".
-    const res = await useApi<{ ids: number[] }>(
-      `/api/projects/${projectId}/i18n-keys`,
-      {
-        query: {
-          idsOnly: '1',
-          ...(filter === 'unassigned'
-            ? { unassigned: '1' }
-            : { releaseId: String(filter) }),
-        },
-      }
-    )
-    state.selectedKeyIds = res?.ids ?? []
-    await loadSummary()
-  } finally {
-    applyingRelease.value = false
-  }
-}
-
-onMounted(() => {
-  // The overlay remounts per open, so this always starts from the current release.
-  if (releaseScoped.value) void applyReleaseScope()
-})
-
-const emit = defineEmits<{
-  close: [boolean]
-}>()
-
-const steps = [
-  {
-    title: 'Pages & images',
-    icon: 'i-material-symbols:imagesmode-outline',
-    slot: 'step1',
-  },
-  {
-    title: 'Keys & locales',
-    icon: 'i-lucide:filter',
-    slot: 'step2',
-  },
-  {
-    title: 'File format',
-    icon: 'i-lucide:file-output',
-    slot: 'step3',
-  },
-  {
-    title: 'Export',
-    icon: 'i-lucide:hard-drive-download',
-    slot: 'step4',
-  },
-]
-
-const selectAllPages = computed({
-  get: () => {
-    if (pageItems.value.length === state.selectedPages.length) {
-      return true
-    } else if (state.selectedPages.length > 0) {
-      return 'indeterminate'
-    }
-    return false
-  },
-  set: (value) => {
-    if (value) {
-      state.selectedPages = compact(
-        pageItems.value.map(
-          // @ts-expect-error item.value is string
-          (item) => item?.value || ''
-        )
-      )
-    } else {
-      state.selectedPages = []
-    }
-  },
-})
-const pageItems = computed<CheckboxGroupItem[]>(() => {
-  if (projectStore.curProject?.pages) {
-    return projectStore.curProject.pages.map((page) => ({
-      id: page.id + '',
-      label: page.name,
-      value: page.id + '',
-      description: `Updated at ${$dayjs(page.updatedAt).format(
-        'YYYY-MM-DD HH:mm:ss'
-      )}`,
-      ui: {
-        label: 'text-base font-bold',
-        description: 'text-xs',
-      },
-    }))
-  }
-  return []
-})
-
-const fileItems = [
-  {
-    label: 'XLSX',
-    value: 'xlsx',
-    icon: 'i-vscode-icons:file-type-excel',
-    hint: 'A sheet with one row per tag, plus one annotated screenshot per page',
-  },
-  {
-    label: 'JSON',
-    value: 'json',
-    icon: 'i-vscode-icons:file-type-json',
-    hint: 'Flat { key: text } per locale, published text only, no screenshots',
-  },
-] as const
-
-/** The summary describes a sheet, so its numbers only apply when XLSX is on. */
-const wantsXlsx = computed(() => state.fileFormat.includes('xlsx'))
-
-/* Named by the same rule the exporter uses, so the two cannot drift. */
 const exportFileName = computed(
   () =>
     `${exportBundleName({
       projectName: projectStore.curProject.name,
       releaseName: releaseNameForExport(
-        projectStore.curReleaseFilter,
-        projectStore.curReleases,
+        state.releaseFilter,
+        projectStore.curReleases
       ),
-    })}.zip`,
+    })}.zip`
 )
 
-function onFileFormatClick(val: 'xlsx' | 'json') {
-  const index = state.fileFormat.findIndex((f) => f === val)
-  if (index > -1) {
-    state.fileFormat.splice(index, 1)
-  } else {
-    state.fileFormat.push(val)
-  }
-}
-
 const exportTasks = ref<
-  Array<{
-    id: string
-    name?: string
-    description?: string
-    state: TaskState
-  }>
+  Array<{ id: string; name?: string; description?: string; state: TaskState }>
 >([])
 
 const exportState = ref<'idle' | 'exporting' | 'exported'>('idle')
 
 function onExportClick() {
   exportState.value = 'exporting'
-  const queue = exporter.exportProject({
-    ...selectionBody(),
-    fileFormat: state.fileFormat,
-  })
+  const queue = exporter.exportProject(
+    { ...selectionBody(), fileFormat: state.fileFormat },
+    state.releaseFilter
+  )
   exportTasks.value =
-    queue?.tasks.map((t) => {
-      return {
-        id: t.options.id,
-        name: t.options.name,
-        description: t.options.description,
-        state: t.options.state,
-      }
-    }) || []
+    queue?.tasks.map((t) => ({
+      id: t.options.id,
+      name: t.options.name,
+      description: t.options.description,
+      state: t.options.state,
+    })) || []
 
-  const replaceState = (taskID: string, state: TaskState) => {
-    exportTasks.value = exportTasks.value.map((t) => {
-      if (t.id === taskID) {
-        return {
-          ...t,
-          state,
-        }
-      }
-      return t
-    })
+  const replaceState = (e: any) => {
+    exportTasks.value = exportTasks.value.map((t) =>
+      t.id === e.detail.info.id ? { ...t, state: e.detail.state } : t
+    )
   }
-  queue?.addEventListener('start', (e: any) => {
-    replaceState(e.detail.info.id, e.detail.state)
-  })
-  queue?.addEventListener('success', (e: any) => {
-    replaceState(e.detail.info.id, e.detail.state)
-  })
-  queue?.addEventListener('timeout', (e: any) => {
-    replaceState(e.detail.info.id, e.detail.state)
-  })
-  queue?.addEventListener('error', (e: any) => {
-    replaceState(e.detail.info.id, e.detail.state)
-  })
+  queue?.addEventListener('start', replaceState)
+  queue?.addEventListener('success', replaceState)
+  queue?.addEventListener('timeout', replaceState)
+  queue?.addEventListener('error', replaceState)
   queue?.addEventListener('end', () => {
     exportState.value = 'exported'
   })
   queue?.start()
 }
 
-const showPrevButton = computed(() => {
-  return exportState.value === 'idle' && stepper?.value?.hasPrev
-})
-const showNextButton = computed(() => {
-  return exportState.value === 'idle' && stepper?.value?.hasNext
-})
+const showPrevButton = computed(
+  () => exportState.value === 'idle' && stepper?.value?.hasPrev
+)
+const showNextButton = computed(
+  () => exportState.value === 'idle' && stepper?.value?.hasNext
+)
 
-/** Each step guards its own requirement, so Next explains itself in place. */
 const nextDisabled = computed(() => {
-  // Pages only scope screenshots and tag rows. Zero pages is a valid keys-only
-  // export: XLSX still writes pic-less rows, JSON never needed pages.
-  if (curStep.value === 0) return false
-  if (curStep.value === 1) {
-    return !state.selectedKeyIds.length || !localeColumns.value.length
+  if (curStep.value === 0) {
+    return scopeLoading.value || !state.selectedKeyIds.length
   }
-  return !state.fileFormat.length
+  return !state.fileFormat.length || !localeColumns.value.length
 })
 
 const canExport = computed(
@@ -343,6 +359,7 @@ const canExport = computed(
     (!wantsXlsx.value || exporter.ready) &&
     state.selectedKeyIds.length > 0 &&
     localeColumns.value.length > 0 &&
+    state.fileFormat.length > 0 &&
     (summary.value ? summary.value.rows > 0 : true)
 )
 </script>
@@ -360,164 +377,196 @@ const canExport = computed(
   >
     <template #body>
       <UStepper ref="stepper" v-model="curStep" :items="steps" disabled>
-        <template #step1>
-          <div class="flex items-center gap-2 p-3.5 bg-muted mb-2 rounded">
-            <UCheckbox
-              v-if="pageItems.length"
-              v-model="selectAllPages"
-              label="Select All"
-            />
-            <span
-              v-else
-              class="text-sm text-muted"
-            >
-              No pages to select
-            </span>
-            <UButton
-              v-if="releaseScoped"
-              class="ml-auto"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide:tag"
-              :label="`Use all of “${releaseLabel}”`"
-              :loading="applyingRelease"
-              @click="applyReleaseScope"
-            />
-          </div>
-          <div class="overflow-auto" style="max-height: 31.25rem">
-            <div
-              v-if="!pageItems.length"
-              class="rounded-lg border border-default p-3 text-sm text-muted"
-            >
-              This project has no pages. Continue to pick keys — published text
-              still exports. XLSX will skip screenshots.
-            </div>
-            <UCheckboxGroup
-              v-else
-              v-model="state.selectedPages"
-              :items="pageItems"
-              variant="card"
-            />
-          </div>
-          <p
-            v-if="pageItems.length && wantsXlsx && !state.selectedPages.length"
-            class="mt-2 text-xs text-muted"
-          >
-            No pages selected — the sheet will have no screenshots.
-          </p>
-        </template>
-
-        <template #step2>
+        <template #scope>
           <div class="flex flex-col gap-3">
-            <div class="flex items-start gap-3">
-              <span
-                class="shrink-0 pt-1 text-xs font-medium text-muted uppercase"
-              >
-                Locale columns
-              </span>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <UBadge
-                  v-for="code in projectLocales"
-                  :key="code"
-                  class="cursor-pointer"
-                  :variant="
-                    state.selectedLocales.includes(code) ? 'subtle' : 'outline'
-                  "
-                  :color="
-                    state.selectedLocales.includes(code) ? 'primary' : 'neutral'
-                  "
-                  :title="code"
-                  @click="toggleLocale(code)"
-                >
-                  {{ localeLabel(code) }}
-                </UBadge>
-              </div>
-              <UCheckbox
-                v-model="state.includeFallbackLocale"
-                class="ml-auto shrink-0"
-                :label="`Always include ${fallbackLocale}`"
-                :ui="{ label: 'text-xs whitespace-nowrap' }"
+            <div class="flex items-center gap-3">
+              <span class="text-sm font-medium">Release</span>
+              <USelect
+                v-model="state.releaseFilter"
+                class="w-64"
+                value-key="value"
+                :items="releaseItems"
               />
             </div>
 
-            <I18nKeyPickerTable
-              v-model="state.selectedKeyIds"
-              :project-id="projectStore.curProject.id"
-              :page-ids="selectedPageIds"
-              :release-filter="projectStore.curReleaseFilter"
-            />
-
-            <div
-              class="rounded-lg border border-default px-3 py-2 text-xs flex flex-col gap-1"
-            >
-              <p v-if="!state.selectedKeyIds.length" class="text-muted">
-                Pick at least one key. Export ships published text only.
+            <div class="rounded-lg border border-default p-3 flex flex-col gap-1">
+              <p v-if="scopeLoading" class="text-sm text-muted">
+                Counting keys…
               </p>
-              <template v-else-if="summary">
+              <template v-else>
+                <p class="text-sm">
+                  <template v-if="customized">
+                    <span class="font-semibold">{{ state.selectedKeyIds.length }}</span>
+                    of {{ scopeTotal }} published key(s) in “{{ releaseLabel }}”
+                    selected
+                  </template>
+                  <template v-else>
+                    <span class="font-semibold">{{ scopeTotal }}</span>
+                    published key(s) in “{{ releaseLabel }}” will be exported
+                  </template>
+                </p>
+                <p
+                  v-if="unpublishedCount"
+                  class="text-xs text-warning flex items-center gap-1"
+                >
+                  {{ unpublishedCount }} draft or edited key(s) are left out —
+                  publish them first to include them.
+                  <UButton
+                    size="xs"
+                    variant="link"
+                    color="warning"
+                    label="Open Translations"
+                    trailing-icon="i-lucide:arrow-right"
+                    @click="openTranslations"
+                  />
+                </p>
+                <p v-if="!scopeTotal" class="text-xs text-muted">
+                  Nothing in this release is published yet.
+                </p>
+              </template>
+            </div>
+
+            <UCollapsible v-model:open="customizing" :disabled="!scopeTotal">
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                :icon="customizing ? 'i-lucide:chevron-down' : 'i-lucide:chevron-right'"
+                :label="customized ? 'Customize keys (customized)' : 'Customize keys'"
+              />
+              <template #content>
+                <div class="pt-2">
+                  <I18nKeyPickerTable
+                    v-model="state.selectedKeyIds"
+                    :project-id="projectId"
+                    :release-filter="state.releaseFilter"
+                    :scope-total="scopeTotal"
+                    :scope-label="releaseLabel"
+                    @select-scope="selectScope"
+                  />
+                </div>
+              </template>
+            </UCollapsible>
+          </div>
+        </template>
+
+        <template #output>
+          <div class="flex flex-col gap-4">
+            <div class="flex items-center gap-4">
+              <span class="w-28 shrink-0 text-sm font-medium">Format</span>
+              <UTooltip
+                v-for="item in fileItems"
+                :key="item.value"
+                :text="item.hint"
+              >
+                <button
+                  type="button"
+                  :class="[
+                    'flex items-center gap-2 rounded border px-3 py-2 text-sm',
+                    state.fileFormat.includes(item.value)
+                      ? 'border-primary'
+                      : 'border-default grayscale opacity-60',
+                  ]"
+                  @click="toggleFileFormat(item.value)"
+                >
+                  <UIcon size="24" :name="item.icon" />
+                  {{ item.label }}
+                </button>
+              </UTooltip>
+            </div>
+
+            <div class="flex items-start gap-4">
+              <span class="w-28 shrink-0 pt-1 text-sm font-medium">Locales</span>
+              <div class="flex flex-col gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    v-for="code in projectLocales"
+                    :key="code"
+                    type="button"
+                    :class="[
+                      'rounded transition-opacity',
+                      state.selectedLocales.includes(code)
+                        ? 'ring-1 ring-primary'
+                        : 'opacity-40',
+                    ]"
+                    @click="toggleLocale(code)"
+                  >
+                    <LocaleBadge :locale="code" />
+                  </button>
+                </div>
+                <UCheckbox
+                  v-model="state.includeFallbackLocale"
+                  :label="`Always include source (${fallbackLocale})`"
+                  :ui="{ label: 'text-xs' }"
+                />
+              </div>
+            </div>
+
+            <div v-if="wantsXlsx" class="flex items-start gap-4">
+              <span class="w-28 shrink-0 pt-1 text-sm font-medium">
+                Screenshots
+              </span>
+              <div class="flex grow flex-col gap-2">
+                <p class="text-xs text-muted">
+                  Pages where the selected keys are tagged. Unchecking a page
+                  only drops its image; its keys still export, with an empty
+                  pic.
+                </p>
+                <p v-if="pagesLoading" class="text-sm text-muted">
+                  Finding pages…
+                </p>
+                <p v-else-if="!candidatePages.length" class="text-sm text-muted">
+                  None of the selected keys are tagged on a screenshot.
+                </p>
+                <template v-else>
+                  <UCheckbox
+                    v-model="allPagesChecked"
+                    :label="`${selectedPages.length} of ${candidatePages.length} page(s)`"
+                  />
+                  <div class="max-h-64 overflow-auto">
+                    <UCheckboxGroup
+                      v-model="selectedPages"
+                      :items="pageItems"
+                      variant="card"
+                    />
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <template #export>
+          <div class="flex flex-col gap-3 py-2.5 px-10">
+            <p class="text-sm">
+              <span class="text-muted">File name: </span>
+              <span class="font-medium">{{ exportFileName }}</span>
+            </p>
+            <div
+              v-if="exportState === 'idle'"
+              class="rounded-lg border border-default px-3 py-2 text-sm flex flex-col gap-1"
+            >
+              <template v-if="summary">
+                <p>
+                  <span class="font-medium">{{ summary.keys }}</span> key(s) ·
+                  {{ summary.locales.length }} locale(s):
+                  {{ summary.locales.join(', ') }}
+                </p>
                 <p v-if="wantsXlsx">
-                  <span class="font-medium">{{ summary.rows }}</span> row(s) ·
-                  {{ summary.tags }} tag(s) on {{ summary.pages }} page(s) ·
-                  {{ summary.locales.length }} locale column(s)
+                  XLSX: {{ summary.rows }} row(s), {{ summary.pages }}
+                  screenshot(s) with {{ summary.tags }} tag(s)
+                  <span v-if="summary.keysWithoutTag" class="text-muted">
+                    · {{ summary.keysWithoutTag }} key(s) without a screenshot
+                  </span>
                 </p>
-                <p v-else>
-                  <span class="font-medium">{{ summary.keys }}</span> key(s)
-                  across up to {{ summary.locales.length }} locale file(s)
-                </p>
-                <p v-if="summary.skipped['no-published-text']" class="text-amber-400">
-                  {{ summary.skipped['no-published-text'] }} selected key(s)
-                  have no published text — they are skipped.
-                </p>
-                <p v-if="wantsXlsx && summary.keysWithoutTag" class="text-muted">
-                  {{ summary.keysWithoutTag }} key(s) have no tag on these
-                  pages — exported with an empty pic.
+                <p v-if="state.fileFormat.includes('json')">
+                  JSON: one file per locale
                 </p>
               </template>
               <p v-else class="text-muted">
                 {{ summaryLoading ? 'Checking selection…' : '—' }}
               </p>
             </div>
-          </div>
-        </template>
-
-        <template #step3>
-          <div class="w-full flex flex-col items-center gap-3">
-            <div class="flex items-center justify-center gap-8">
-              <UTooltip
-                v-for="item in fileItems"
-                :key="item.value"
-                :text="item.hint"
-              >
-                <div
-                  :class="[
-                    'relative border border-default rounded p-3.5 cursor-pointer hover:border-green-300',
-                    state.fileFormat.includes(item.value)
-                      ? 'border-green-400'
-                      : 'grayscale',
-                  ]"
-                  @click="() => onFileFormatClick(item.value)"
-                >
-                  <div class="flex flex-col items-center gap-2.5">
-                    <UIcon size="64" :name="item.icon" />
-                    {{ item.label }}
-                  </div>
-                </div>
-              </UTooltip>
-            </div>
-            <p class="text-xs text-muted text-center max-w-md">
-              XLSX carries the screenshots; JSON is text only, one flat file per
-              locale, and both ship published text. Picking both puts them in one
-              zip.
-            </p>
-          </div>
-        </template>
-
-        <template #step4>
-          <div class="flex flex-col gap-2 py-2.5 px-10">
-            <p class="text-sm">
-              <span class="text-muted">File name: </span>
-              <span class="font-medium">{{ exportFileName }}</span>
-            </p>
             <div
               v-for="task in exportTasks"
               :key="task.id"
@@ -555,9 +604,7 @@ const canExport = computed(
               <div class="flex flex-col gap-1 grow">
                 <p class="font-bold">Task: {{ task.name }}</p>
                 <p class="text-xs color-secondary">
-                  <span v-if="task.state === TaskState.Pending"
-                    >Pending...</span
-                  >
+                  <span v-if="task.state === TaskState.Pending">Pending...</span>
                   <span v-else-if="task.state === TaskState.Running">
                     {{ task.description }}
                   </span>

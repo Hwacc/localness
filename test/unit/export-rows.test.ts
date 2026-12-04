@@ -69,6 +69,7 @@ describe('buildExportRows', () => {
       tags: [tag(100, 1, 10), tag(101, 2, 10)],
       picByPageId: pics,
       localeColumns: ['en'],
+      sourceLocale: 'en',
     })
     expect(result.rows).toHaveLength(2)
     expect(result.rows.map((r) => r.pic)).toEqual(['login.jpg', 'home.jpg'])
@@ -87,6 +88,7 @@ describe('buildExportRows', () => {
       tags: [],
       picByPageId: pics,
       localeColumns: ['en'],
+      sourceLocale: 'en',
     })
     expect(result.rows).toHaveLength(1)
     expect(result.rows[0]).toMatchObject({ id: null, pic: '', keyId: 10 })
@@ -102,25 +104,29 @@ describe('buildExportRows', () => {
       tags: [tag(100, 9, 10)],
       picByPageId: pics,
       localeColumns: ['en'],
+      sourceLocale: 'en',
     })
     expect(result.rows).toHaveLength(1)
     expect(result.rows[0]).toMatchObject({ id: null, pic: '' })
     expect(result.tagIds).toEqual([])
   })
 
-  it('skips a key with no published text anywhere', () => {
+  it('skips a key whose source locale has no published text', () => {
     const result = buildExportRows({
       keys: [
         key(10, 'draft.only', { en: null, ja: '' }),
         key(11, 'shipped', { en: 'Text' }),
+        // Published in Japanese but not in the source: Git would not push it either.
+        key(12, 'translated.only', { en: '', ja: 'テキスト' }),
       ],
-      tags: [tag(100, 1, 10), tag(101, 1, 11)],
+      tags: [tag(100, 1, 10), tag(101, 1, 11), tag(102, 1, 12)],
       picByPageId: pics,
       localeColumns: ['en'],
+      sourceLocale: 'en',
     })
     expect(result.rows.map((r) => r.keyId)).toEqual([11])
-    expect(result.skipped['no-published-text']).toBe(1)
-    // The skipped key's tag must not be drawn either.
+    expect(result.skipped['no-published-text']).toBe(2)
+    // The skipped keys' tags must not be drawn either.
     expect(result.tagIds).toEqual([101])
   })
 
@@ -130,6 +136,7 @@ describe('buildExportRows', () => {
       tags: [tag(100, 1, 10)],
       picByPageId: pics,
       localeColumns: ['en', 'zh_cn'],
+      sourceLocale: 'en',
     })
     expect(result.rows[0]!.texts).toEqual({ en: 'Sign in', zh_cn: '' })
   })
@@ -140,6 +147,7 @@ describe('buildExportRows', () => {
       tags: [tag(100, 1, null), tag(101, 1, 10)],
       picByPageId: pics,
       localeColumns: ['en'],
+      sourceLocale: 'en',
     })
     expect(result.rows).toHaveLength(1)
     expect(result.tagIds).toEqual([101])

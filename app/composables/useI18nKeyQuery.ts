@@ -27,9 +27,15 @@ export function useI18nKeyQuery(options: {
    * translation unreachable from any status filter.
    */
   includeDraftKeys?: boolean
+  /** Only keys whose source text is published: the export picker's universe. */
+  exportable?: boolean
 }) {
   const { $dayjs } = useNuxtApp()
   const limit = options.limit ?? 20
+  // `limit` stays the initial size for callers that never resize.
+  const pageSize = ref(limit)
+  /** Restricts the list to exactly these keys; empty means no restriction. */
+  const onlyIds = ref<number[]>([])
 
   const q = ref('')
   const status = ref<I18nKeyStatusFilter>(I18nKeyStatusFilter.ALL)
@@ -76,6 +82,8 @@ export function useI18nKeyQuery(options: {
       params.set('status', status.value)
     }
     if (includeDraftKeys.value) params.set('includeDraftKeys', '1')
+    if (options.exportable) params.set('exportable', '1')
+    if (onlyIds.value.length) params.set('ids', onlyIds.value.join(','))
     const pageIds = options.pageIds?.value ?? []
     if (pageIds.length) params.set('pageIds', pageIds.join(','))
     const releaseFilter = options.releaseFilter?.value
@@ -116,7 +124,7 @@ export function useI18nKeyQuery(options: {
     try {
       const params = baseParams()
       params.set('page', String(page.value))
-      params.set('limit', String(limit))
+      params.set('limit', String(pageSize.value))
       const res = await useApi<IPagination<II18nKeyRow[]>>(
         `/api/projects/${options.projectId.value}/i18n-keys?${params}`
       )
@@ -171,6 +179,8 @@ export function useI18nKeyQuery(options: {
     hasDateRange,
     page,
     limit,
+    pageSize,
+    onlyIds,
     total,
     rows,
     loading,

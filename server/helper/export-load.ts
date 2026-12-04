@@ -74,6 +74,7 @@ export async function loadExportSelection(
     ),
     picByPageId,
     localeColumns,
+    sourceLocale,
   })
 
   return {

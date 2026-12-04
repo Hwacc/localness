@@ -9,7 +9,7 @@ import {
   parseNamespaceFilter,
   type NamespaceFilter,
 } from '#server/helper/namespace'
-import { I18nKeyStatusFilter } from '#shared/constants'
+import { DEFAULT_LOCALE_FALLBACK, I18nKeyStatusFilter } from '#shared/constants'
 import { LEGACY_DRAFT_KEY_PREFIX, UNNAMED_KEY_PREFIX } from '#shared/utils'
 import type { Prisma } from '~~/prisma/client/client'
 
@@ -105,6 +105,8 @@ export interface I18nKeyListFilters {
   release: ReleaseFilter
   namespace: NamespaceFilter
   includeDraftKeys: boolean
+  /** Only keys whose source locale has published text: what export and Git push ship. */
+  exportable: boolean
 }
 
 const STATUS_PREDICATES: Record<
@@ -134,6 +136,7 @@ export function parseI18nKeyListFilters(
     release: parseReleaseFilter(query),
     namespace: parseNamespaceFilter(query),
     includeDraftKeys: flag(query.includeDraftKeys),
+    exportable: flag(query.exportable),
   }
 }
 
@@ -149,6 +152,14 @@ async function statusKeyIds(
   return rows.map((row) => Number(row.id))
 }
 
+async function projectSourceLocale(projectId: number) {
+  const settings = await prisma.projectSettings.findUnique({
+    where: { projectID: projectId },
+    select: { localeFallback: true },
+  })
+  return settings?.localeFallback || DEFAULT_LOCALE_FALLBACK
+}
+
 /**
  * The `where` for the list, or null when a prefetched id set is already empty
  * and the query can be skipped.
@@ -158,9 +169,10 @@ export async function i18nKeyListWhere(
   filters: I18nKeyListFilters
 ): Promise<Prisma.I18nKeyWhereInput | null> {
   const { namespace } = filters
-  const [statusIds, namespaceIds] = await Promise.all([
+  const [statusIds, namespaceIds, sourceLocale] = await Promise.all([
     statusKeyIds(projectId, filters.status),
     namespaceKeyIds(projectId, namespace === 'unnamed' ? null : namespace),
+    filters.exportable ? projectSourceLocale(projectId) : null,
   ])
   if (statusIds?.length === 0 || namespaceIds?.length === 0) return null
 
@@ -190,6 +202,16 @@ export async function i18nKeyListWhere(
       ...(statusIds ? [{ id: { in: statusIds } }] : []),
       ...(namespaceIds ? [{ id: { in: namespaceIds } }] : []),
       ...(ids.length ? [{ id: { in: ids } }] : []),
+      ...(sourceLocale
+        ? [
+            {
+              // `gt: ''` excludes both NULL and the empty string.
+              locales: {
+                some: { locale: sourceLocale, publishedText: { gt: '' } },
+              },
+            },
+          ]
+        : []),
       // Any locale's draft, not just the source language's: searching for a
       // sentence should not depend on which language the project calls original.
       ...(q

@@ -65,6 +65,15 @@ describe('i18nKeyListWhere placeholder keys', () => {
   })
 })
 
+describe('i18nKeyListWhere exportable', () => {
+  it('requires published text in the source locale, the rule Git push uses', async () => {
+    const result = await where({ exportable: '1', includeDraftKeys: '1' })
+    expect(result?.AND).toEqual([
+      { locales: { some: { locale: 'en', publishedText: { gt: '' } } } },
+    ])
+  })
+})
+
 describe('i18nKeyListWhere status', () => {
   it('keeps unknown statuses out', () => {
     expect(parseI18nKeyListFilters({ status: 'nope' }).status).toBe('all')

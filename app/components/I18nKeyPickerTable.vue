@@ -14,25 +14,26 @@ import { formatI18nKeyDisplay } from '#shared/utils'
 import { useDebounceFn } from '@vueuse/core'
 
 /**
- * Read-only key list with checkboxes. The export picker: filtering here is the
- * export's filtering, and the selection it produces is explicit key ids.
+ * The export's "customize keys" table. It lists only what export ships: fully
+ * published keys. Filters narrow the list; the selection is explicit ids and
+ * survives filtering and paging.
  */
 const props = defineProps<{
   projectId: ID
-  /** Page scope from step 1: keys tagged there, plus keys with no tag at all. */
-  pageIds: number[]
-  /** Release scope, so the list matches the release being viewed. */
-  releaseFilter?: ReleaseFilterValue
+  releaseFilter: ReleaseFilterValue
+  /** Exportable keys in the release, the denominator for "selected of". */
+  scopeTotal: number
+  scopeLabel: string
 }>()
 
+const emit = defineEmits<{ selectScope: [] }>()
 const selected = defineModel<number[]>({ default: () => [] })
 
 const { $dayjs } = useNuxtApp()
-const pageIds = computed(() => props.pageIds)
+const toast = useToast()
 const projectId = computed(() => props.projectId)
-const releaseFilter = computed(() => props.releaseFilter ?? 'all')
+const releaseFilter = computed(() => props.releaseFilter)
 
-/** The language a key's original text lives in, so its column can say whose it is. */
 const projectStore = useProjectStore()
 const sourceLocale = computed(
   () =>
@@ -42,31 +43,36 @@ const sourceItem = computed(() =>
   TRANSLATION_LANGUAGES.find((lang) => lang.value === sourceLocale.value)
 )
 
-/** What a key holds in the source language — this table's only readable text. */
 function sourceText(row: II18nKeyRow) {
-  return row.locales.find((locale) => locale.locale === sourceLocale.value)
-    ?.draftText
+  return (
+    row.locales.find((locale) => locale.locale === sourceLocale.value)
+      ?.publishedText ?? ''
+  )
 }
 
-const query = useI18nKeyQuery({ projectId, pageIds, releaseFilter, limit: 10 })
+const query = useI18nKeyQuery({
+  projectId,
+  releaseFilter,
+  limit: 10,
+  exportable: true,
+})
+query.status.value = I18nKeyStatusFilter.PUBLISHED
 const {
   q,
-  status,
-  includeDraftKeys,
   dateRange,
   hasDateRange,
   page,
+  pageSize,
+  onlyIds,
   total,
   rows,
   loading,
 } = query
 
-const statusItems = [
-  { label: 'All statuses', value: I18nKeyStatusFilter.ALL },
-  { label: 'Draft', value: I18nKeyStatusFilter.DRAFT },
-  { label: 'Edited', value: I18nKeyStatusFilter.EDITED },
-  { label: 'Published', value: I18nKeyStatusFilter.PUBLISHED },
-]
+const pageSizeItems = [10, 25, 50, 100].map((n) => ({
+  label: `${n} / page`,
+  value: n,
+}))
 
 const columns: TableColumn<II18nKeyRow>[] = [
   { id: 'select', header: '', enableSorting: false },
@@ -77,19 +83,6 @@ const columns: TableColumn<II18nKeyRow>[] = [
   { id: 'tags', header: 'Tags' },
   { id: 'updatedAt', header: 'Updated' },
 ]
-
-/** Export ships published copy, so a key with none produces no row at all. */
-function hasPublished(row: II18nKeyRow) {
-  return row.locales.some((locale) => (locale.publishedText ?? '') !== '')
-}
-
-/**
- * Tagged on a page picked in step 1, so its row carries a `pic`. Without a page
- * scope `tagCount` counts every page, which says nothing about this export.
- */
-function isOnSelectedPages(row: II18nKeyRow) {
-  return props.pageIds.length > 0 && row.tagCount > 0
-}
 
 const selectedSet = computed(() => new Set(selected.value))
 
@@ -106,7 +99,7 @@ function setSelected(row: II18nKeyRow, on: unknown) {
   selected.value = selected.value.filter((value) => value !== id)
 }
 
-/** Header checkbox covers the rows currently listed, nothing else. */
+/** Covers the rows on this page, nothing else. */
 const headerChecked = computed<boolean | 'indeterminate'>(() => {
   if (!rows.value.length) return false
   const listed = rows.value.map((row) => Number(row.id))
@@ -125,21 +118,93 @@ function toggleListed(on: boolean) {
   selected.value = selected.value.filter((id) => !drop.has(id))
 }
 
-const selectingAll = ref(false)
+/** Ids under the current filters, across every page. */
+const matchingIds = ref<number[]>([])
 
-async function selectAllMatching() {
-  selectingAll.value = true
-  try {
-    const ids = await query.matchingIds()
-    selected.value = [...new Set([...selected.value, ...ids])]
-  } finally {
-    selectingAll.value = false
-  }
+async function refreshMatching() {
+  matchingIds.value = await query.matchingIds()
+}
+
+const allMatchingSelected = computed(
+  () =>
+    matchingIds.value.length > 0 &&
+    matchingIds.value.every((id) => selectedSet.value.has(id))
+)
+
+/** Shown in the selection bar right after a page-level select, like Gmail. */
+const pageHint = computed<'page' | 'matching' | null>(() => {
+  if (selectedOnly.value || headerChecked.value !== true) return null
+  if (matchingIds.value.length <= rows.value.length) return null
+  return allMatchingSelected.value ? 'matching' : 'page'
+})
+
+const headerIcon = computed(() => {
+  if (headerChecked.value === true) return 'i-lucide:square-check-big'
+  if (headerChecked.value === 'indeterminate') return 'i-lucide:square-minus'
+  return 'i-lucide:square'
+})
+
+const headerMenuItems = computed(() => [
+  [
+    {
+      label: `Select this page (${rows.value.length})`,
+      icon: 'i-lucide:square-check',
+      disabled: !rows.value.length,
+      onSelect: () => toggleListed(true),
+    },
+    {
+      label: `Select all ${matchingIds.value.length} matching filters`,
+      icon: 'i-lucide:check-check',
+      disabled: !matchingIds.value.length,
+      onSelect: selectAllMatching,
+    },
+  ],
+  [
+    {
+      label: 'Deselect this page',
+      icon: 'i-lucide:square',
+      onSelect: () => toggleListed(false),
+    },
+    {
+      label: 'Clear all selection',
+      icon: 'i-lucide:x',
+      disabled: !selected.value.length,
+      onSelect: clearSelection,
+    },
+  ],
+])
+
+function selectAllMatching() {
+  selected.value = [...new Set([...selected.value, ...matchingIds.value])]
+}
+
+function deselectAllMatching() {
+  const drop = new Set(matchingIds.value)
+  selected.value = selected.value.filter((id) => !drop.has(id))
 }
 
 function clearSelection() {
   selected.value = []
+  selectedOnly.value = false
 }
+
+/** Ids travel in the query string, so the review view caps how many it sends. */
+const SELECTED_ONLY_MAX = 800
+const selectedOnly = ref(false)
+const selectedOnlyDisabled = computed(
+  () =>
+    !selectedOnly.value &&
+    (!selected.value.length || selected.value.length > SELECTED_ONLY_MAX)
+)
+
+function reloadAll() {
+  return Promise.all([query.reload(), refreshMatching()])
+}
+
+watch(selectedOnly, (on) => {
+  onlyIds.value = on ? [...selected.value] : []
+  void reloadAll()
+})
 
 function formatRangeDay(value: DateValue) {
   return $dayjs(value.toDate(getLocalTimeZone())).format('YYYY-MM-DD')
@@ -157,19 +222,38 @@ function clearDateRange() {
   dateRange.value = { start: undefined, end: undefined }
 }
 
-const searchDebounced = useDebounceFn(() => query.reload(), 300)
+/** Filters narrow the list, not the selection, so say what stayed picked. */
+function notifyKeptSelection() {
+  if (!selected.value.length || selectedOnly.value) return
+  toast.add({
+    title: 'Selection unchanged',
+    description: `Filters only change what is listed. ${selected.value.length} key(s) stay selected — use “Selected only” to review them.`,
+    color: 'neutral',
+  })
+}
 
-watch(q, () => searchDebounced())
-watch([status, includeDraftKeys], () => query.reload())
+const searchDebounced = useDebounceFn(() => reloadAll(), 300)
+const notifyDebounced = useDebounceFn(notifyKeptSelection, 1200)
+
+watch(q, () => {
+  void searchDebounced()
+  void notifyDebounced()
+})
 watch(
-  () => [dateRange.value.start, dateRange.value.end],
-  () => query.reload()
+  () => [
+    dateRange.value.start,
+    dateRange.value.end,
+  ],
+  () => {
+    void reloadAll()
+    void notifyDebounced()
+  }
 )
-watch(() => props.pageIds, () => query.reload(), { deep: true })
-watch(() => props.releaseFilter, () => query.reload())
+watch(releaseFilter, () => reloadAll())
+watch(pageSize, () => query.reload())
 watch(page, () => query.load())
 
-onMounted(() => query.load())
+onMounted(() => reloadAll())
 </script>
 
 <template>
@@ -181,13 +265,6 @@ onMounted(() => query.load())
         size="sm"
         icon="i-lucide:search"
         placeholder="Search key or text"
-      />
-      <USelect
-        v-model="status"
-        class="w-40"
-        size="sm"
-        value-key="value"
-        :items="statusItems"
       />
       <UPopover>
         <UButton
@@ -220,16 +297,79 @@ onMounted(() => query.load())
           </div>
         </template>
       </UPopover>
-      <UTooltip
-        text="Placeholder keys the editor creates for an unbound tag (__unnamed_…). They almost never have published text, so they stay hidden. This is not the Draft status filter."
-        :content="{ side: 'top' }"
-      >
-        <UCheckbox
-          v-model="includeDraftKeys"
-          label="Show __unnamed_ keys"
-          :ui="{ label: 'text-xs whitespace-nowrap' }"
+      <span class="ml-auto text-xs text-muted">
+        {{ total }} published key(s) listed
+      </span>
+    </div>
+
+    <div
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2"
+    >
+      <UIcon name="i-lucide:list-checks" class="text-primary" size="18" />
+      <span class="text-sm">
+        <span class="text-base font-semibold text-primary">{{ selected.length }}</span>
+        / {{ scopeTotal }} selected
+        <span class="text-muted">in “{{ scopeLabel }}”</span>
+      </span>
+      <span v-if="pageHint === 'page'" class="text-xs flex items-center gap-1">
+        <span class="text-muted">
+          · All {{ rows.length }} on this page selected.
+        </span>
+        <UButton
+          size="xs"
+          variant="link"
+          class="px-0"
+          :label="`Select all ${matchingIds.length} matching filters`"
+          @click="selectAllMatching"
         />
-      </UTooltip>
+      </span>
+      <span v-else-if="pageHint === 'matching'" class="text-xs flex items-center gap-1">
+        <span class="text-muted">
+          · All {{ matchingIds.length }} matching filters selected.
+        </span>
+        <UButton
+          size="xs"
+          variant="link"
+          class="px-0"
+          label="Deselect them"
+          @click="deselectAllMatching"
+        />
+      </span>
+      <div class="ml-auto flex items-center gap-2">
+        <UTooltip
+          :text="
+            selected.length > SELECTED_ONLY_MAX
+              ? `Available up to ${SELECTED_ONLY_MAX} selected keys`
+              : 'List only the keys you selected'
+          "
+        >
+          <USwitch
+            v-model="selectedOnly"
+            size="sm"
+            label="Selected only"
+            :disabled="selectedOnlyDisabled"
+            :ui="{ label: 'text-xs whitespace-nowrap' }"
+          />
+        </UTooltip>
+        <UButton
+          v-if="selected.length !== scopeTotal"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide:rotate-ccw"
+          label="Reset to all"
+          @click="emit('selectScope')"
+        />
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide:x"
+          label="Clear"
+          :disabled="!selected.length"
+          @click="clearSelection"
+        />
+      </div>
     </div>
 
     <!-- Vertical scrolling only: cells are capped so nothing overflows
@@ -245,10 +385,17 @@ onMounted(() => query.load())
         :ui="{ th: 'bg-default', td: 'align-middle bg-default' }"
       >
         <template #select-header>
-          <UCheckbox
-            :model-value="headerChecked"
-            @update:model-value="toggleListed($event === true)"
-          />
+          <UDropdownMenu :items="headerMenuItems">
+            <UButton
+              size="xs"
+              :color="headerChecked ? 'primary' : 'neutral'"
+              variant="soft"
+              :icon="headerIcon"
+              trailing-icon="i-lucide:chevron-down"
+              aria-label="Selection options"
+              :ui="{ base: 'gap-0.5 px-1' }"
+            />
+          </UDropdownMenu>
         </template>
         <template #select-cell="{ row }">
           <UCheckbox
@@ -257,61 +404,33 @@ onMounted(() => query.load())
           />
         </template>
         <template #key-cell="{ row }">
-          <div class="flex items-center gap-1.5">
-            <code
-              class="max-w-56 truncate text-xs font-mono"
-              :title="row.original.key"
-            >
-              {{ formatI18nKeyDisplay(row.original.key) }}
-            </code>
-            <!-- Scoped tagCount: with pageIds set, it only counts tags on the
-                 pages picked in step 1. -->
-            <UBadge
-              v-if="isOnSelectedPages(row.original)"
-              variant="subtle"
-              color="primary"
-              size="sm"
-              class="shrink-0"
-              :title="`Tagged on ${row.original.tagCount} of the selected page image(s)`"
-            >
-              In selected img
-            </UBadge>
-          </div>
+          <code
+            class="block max-w-56 truncate text-xs font-mono"
+            :title="row.original.key"
+          >
+            {{ formatI18nKeyDisplay(row.original.key) }}
+          </code>
         </template>
         <template #sourceText-header>
           <div class="flex items-center gap-1">
-            <UIcon
-              v-if="sourceItem"
-              :name="sourceItem.icon"
-              size="14"
-            />
+            <UIcon v-if="sourceItem" :name="sourceItem.icon" size="14" />
             <span>{{ sourceItem?.short || 'Source' }}</span>
           </div>
         </template>
         <template #sourceText-cell="{ row }">
           <p
             class="max-w-64 truncate text-sm text-muted"
-            :title="sourceText(row.original) || ''"
+            :title="sourceText(row.original)"
           >
             {{ sourceText(row.original) || '—' }}
           </p>
         </template>
         <template #status-cell="{ row }">
-          <div class="flex items-center gap-1">
-            <I18nKeyStatusBadge
-              :locales="row.original.locales"
-              size="md"
-              draft-color="neutral"
-            />
-            <UBadge
-              v-if="!hasPublished(row.original)"
-              variant="subtle"
-              color="warning"
-              title="Export ships published text, so this key produces no row"
-            >
-              No published text
-            </UBadge>
-          </div>
+          <I18nKeyStatusBadge
+            :locales="row.original.locales"
+            size="md"
+            draft-color="neutral"
+          />
         </template>
         <template #tags-cell="{ row }">
           <span class="text-sm text-muted">{{ row.original.tagCount }}</span>
@@ -330,31 +449,21 @@ onMounted(() => query.load())
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs text-muted">
-        {{ selected.length }} of {{ total }} key(s) selected
-      </span>
-      <UButton
+      <p class="text-xs text-muted">
+        Only fully published keys are listed. Draft and edited keys must be
+        published before they can be exported.
+      </p>
+      <USelect
+        v-model="pageSize"
+        class="ml-auto w-28"
         size="xs"
-        color="neutral"
-        variant="ghost"
-        :loading="selectingAll"
-        :disabled="!total"
-        :label="`Select all ${total} matching`"
-        @click="selectAllMatching"
-      />
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        label="Clear selection"
-        :disabled="!selected.length"
-        @click="clearSelection"
+        value-key="value"
+        :items="pageSizeItems"
       />
       <UPagination
         v-model:page="page"
-        class="ml-auto"
         size="xs"
-        :items-per-page="query.limit"
+        :items-per-page="pageSize"
         :total="total"
       />
     </div>

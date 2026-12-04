@@ -65,8 +65,8 @@ export function exportLocaleColumns(params: {
  * One row per tag of a selected key on a selected page. A selected key with no
  * such tag still gets a row with an empty `pic` — a plain translation entry is
  * exportable, and a key the user explicitly picked must never vanish silently.
- * A key with no published text anywhere produces nothing: export ships
- * published copy only.
+ * A key whose source locale has no published text produces nothing: the same
+ * rule Git push uses, so both hand-offs agree on what is shipped.
  */
 export function buildExportRows(params: {
   keys: ExportKeyInput[]
@@ -74,6 +74,7 @@ export function buildExportRows(params: {
   /** Screenshot filename per page id, for the `pic` column. */
   picByPageId: Map<number, string>
   localeColumns: string[]
+  sourceLocale: string
 }): ExportRowsResult {
   const tagsByKeyId = new Map<number, ExportTagInput[]>()
   for (const tag of params.tags) {
@@ -95,7 +96,7 @@ export function buildExportRows(params: {
       const text = locale.publishedText ?? ''
       if (text !== '') published.set(locale.locale, text)
     }
-    if (!published.size) {
+    if (!published.has(params.sourceLocale)) {
       skipped['no-published-text'] += 1
       continue
     }

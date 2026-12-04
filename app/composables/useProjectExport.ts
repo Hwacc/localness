@@ -6,7 +6,7 @@ import {
   type ExportJsonSourceRow,
 } from '#shared/utils/export-json'
 import { exportBundleName } from '#shared/utils/file'
-import { releaseNameForExport } from '#shared/utils/release'
+import { releaseNameForExport, type ReleaseFilterValue } from '#shared/utils/release'
 import { ExportWorkerBells } from '~/assets/workers/export/types'
 import TaskQueue, { Task } from '~/libs/task-queue'
 
@@ -62,7 +62,10 @@ export function useProjectExport() {
       })
   }
 
-  function exportProject(params: ZExport) {
+  function exportProject(
+    params: ZExport,
+    releaseFilter: ReleaseFilterValue = projectStore.curReleaseFilter
+  ) {
     const wantsXlsx = params.fileFormat.includes('xlsx')
     const wantsJson = params.fileFormat.includes('json')
     /*
@@ -70,9 +73,8 @@ export function useProjectExport() {
      * must not wait for the worker to boot.
      */
     if (wantsXlsx && !ready.value) return null
-    /* Read once at the start: the filter can change mid-export. */
     const releaseName = releaseNameForExport(
-      projectStore.curReleaseFilter,
+      releaseFilter,
       projectStore.curReleases,
     )
     const queue = new TaskQueue({

@@ -17,6 +17,12 @@ export const zExportSelection = z.object({
 })
 export type ZExportSelection = z.infer<typeof zExportSelection>
 
+/** Keys whose screenshots are wanted; the server answers with the pages they sit on. */
+export const zExportPages = z.object({
+  keyIds: z.array(z.number().int().positive()),
+})
+export type ZExportPages = z.infer<typeof zExportPages>
+
 export const zExport = zExportSelection.extend({
   fileFormat: z.array(
     z.string().refine((v) => v === 'xlsx' || v === 'json', {
