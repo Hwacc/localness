@@ -8,6 +8,11 @@ here after the tag is pushed; earlier history lives in `git log`.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-02
+
+### Git Sync
+- Added an auto-pull option in Git Sync settings
+
 ## [0.5.4] - 2026-12-02
 
 No user-facing changes.
