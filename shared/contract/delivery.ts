@@ -191,5 +191,3 @@ export const localOnlyWriteResultSchema = z.object({
   removed: z.number(),
 })
 export type LocalOnlyWriteResult = z.infer<typeof localOnlyWriteResultSchema>
-
-
