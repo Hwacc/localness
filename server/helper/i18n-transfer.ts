@@ -4,6 +4,7 @@ import {
   sourceTextOf,
   writeSourceText,
 } from '#server/helper/i18n'
+import { dropLocalOnly } from '#server/helper/local-only'
 import type {
   I18nTransferMode,
   I18nTransferSkipReason,
@@ -229,6 +230,7 @@ export async function transferKeys(params: {
           },
           select: { id: true },
         })
+        await dropLocalOnly(tx, params.targetProjectId, [sourceKey.key])
 
         // Written directly rather than through `upsertLocaleDrafts`, which sets
         // `publishedText: null` on create and never updates it — it cannot

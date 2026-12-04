@@ -15,6 +15,7 @@ import {
   throwReleaseHttp,
 } from '#server/helper/release'
 import { keyClashMessage } from '#server/helper/key-convention'
+import { dropLocalOnly } from '#server/helper/local-only'
 import { UNNAMED_KEY_PREFIX } from '#shared/utils'
 
 /**
@@ -113,6 +114,7 @@ export default defineEventHandler(async (event) => {
       },
       include: { locales: true },
     })
+    await dropLocalOnly(prisma, body.projectId, [record.key])
     const content = body.vue || body.react
     if (content) {
       await upsertLocaleDrafts(record.id, content as Record<string, string | null | undefined>)

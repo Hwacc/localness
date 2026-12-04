@@ -74,6 +74,7 @@ vi.mock('#server/libs/prisma', () => {
         return { ...(db.cards[where.id] ?? db.conflict), ...db.conflictUpdate }
       },
     },
+    localOnlyKey: { deleteMany: async () => ({ count: 0 }) },
     i18nKey: {
       update: async () => {
         db.calls.push('i18nKey.update')

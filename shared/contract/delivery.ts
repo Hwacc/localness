@@ -161,3 +161,33 @@ export const deliveryKeyStatesSchema = z.object({
   generatedAt: z.string(),
 })
 export type DeliveryKeyStates = z.infer<typeof deliveryKeyStatesSchema>
+
+/**
+ * `GET /api/v1/local-only` — key names that live only in a code repository's
+ * locale files, which clients skip when pushing. `adoptedAt` is when a client
+ * first froze its legacy keys (ISO 8601), null if none has. `keys` is sorted.
+ */
+export const localOnlyStateSchema = z.object({
+  adoptedAt: z.string().nullable(),
+  keys: z.array(z.string()),
+})
+export type LocalOnlyState = z.infer<typeof localOnlyStateSchema>
+
+/**
+ * `POST /api/v1/local-only`. `add` refuses names that are already platform
+ * keys; `remove` ignores unknown names. `adopt` records the first adoption and
+ * is allowed with no keys.
+ */
+export const localOnlyWriteInputSchema = z.object({
+  mode: z.enum(['add', 'remove']),
+  keys: z.array(z.string().trim().min(1).max(200)).max(5000),
+  adopt: z.boolean().optional(),
+})
+export type LocalOnlyWriteInput = z.infer<typeof localOnlyWriteInputSchema>
+
+export const localOnlyWriteResultSchema = z.object({
+  adoptedAt: z.string().nullable(),
+  added: z.number(),
+  removed: z.number(),
+})
+export type LocalOnlyWriteResult = z.infer<typeof localOnlyWriteResultSchema>

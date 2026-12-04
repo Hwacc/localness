@@ -171,6 +171,9 @@ model Project {
   consistencyIgnores ConsistencyIgnore[]
   consistencySnapshot ConsistencySnapshot?
   consistencySnapshotFindings ConsistencySnapshotFinding[]
+  /// Set once, by the first client that froze its legacy keys; never rewritten.
+  localOnlyAdoptedAt DateTime? @map("local_only_adopted_at")
+  localOnlyKeys    LocalOnlyKey[]
 
   @@index([teamId])
 }
@@ -357,6 +360,20 @@ model ConsistencyIgnore {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, ruleId, groupId])
+}
+
+/// A key name that lives only in a code repository's locale files: clients skip
+/// it when pushing. Never also an I18nKey of the same project — creating the
+/// platform key removes the row.
+model LocalOnlyKey {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now()) @map("created_at")
+  projectId   Int      @map("project_id")
+  key         String
+  createdById Int?     @map("created_by_id")
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
 }
 
 /// The latest completed Consistency scan of a project. The report reads it

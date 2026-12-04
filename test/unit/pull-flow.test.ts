@@ -33,6 +33,7 @@ vi.mock('#server/libs/git-sync/engine/lease', () => ({
 
 vi.mock('#server/libs/prisma', () => {
   const tx = {
+    localOnlyKey: { deleteMany: async () => ({ count: 0 }) },
     i18nKey: {
       upsert: async ({
         create,

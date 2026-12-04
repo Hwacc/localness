@@ -109,6 +109,7 @@ vi.mock('#server/libs/prisma', () => {
         return { count: data.length }
       },
     },
+    localOnlyKey: { deleteMany: async () => ({ count: 0 }) },
     i18nKey: {
       findMany: async ({ where }: any) => {
         const wanted: string[] | undefined = where?.key?.in

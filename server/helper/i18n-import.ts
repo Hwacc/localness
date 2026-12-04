@@ -11,6 +11,7 @@ import {
 } from '#shared/utils/key-convention'
 import { detectInterpolationStyles } from '#shared/utils/i18n-import'
 import { emptyEntries, normalizeLocaleText } from '#shared/contract/locale-file'
+import { dropLocalOnly } from '#server/helper/local-only'
 import type {
   I18nImportRowKind,
   II18nImportChange,
@@ -282,6 +283,7 @@ export async function applyImport(params: {
                 },
                 select: { id: true },
               })
+              await dropLocalOnly(tx, params.projectId, [row.key])
               ids.push(created.id)
               result.created += 1
               break

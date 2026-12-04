@@ -73,6 +73,7 @@ export type ProjectSettingsTab =
   | 'consistency'
   | 'releases'
   | 'namespaces'
+  | 'local-only'
   | 'danger'
 
 export interface IProject {

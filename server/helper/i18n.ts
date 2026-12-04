@@ -2,6 +2,7 @@ import { omit } from 'lodash-es'
 import prisma from '#server/libs/prisma'
 import { hasPublishedLocale, isI18nKeyDraft, isUnnamedKey } from '#shared/utils'
 import { DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
+import { dropLocalOnly } from '#server/helper/local-only'
 import { isProjectSteward } from '#server/helper/project-owner'
 
 type LocaleRow = {
@@ -526,6 +527,7 @@ export async function resolveTagI18n(params: {
       },
       update: {},
     })
+    await dropLocalOnly(prisma, projectId, [keyText])
     await writeSourceText({
       projectId,
       i18nKeyId: record.id,

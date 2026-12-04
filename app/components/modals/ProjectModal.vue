@@ -312,6 +312,12 @@ const tabsItems = computed(() => [
           value: 'namespaces',
         },
         {
+          label: 'Local-only keys',
+          icon: 'i-lucide:file-lock',
+          slot: 'local-only',
+          value: 'local-only',
+        },
+        {
           label: 'Danger zone',
           icon: 'i-lucide:triangle-alert',
           slot: 'danger',
@@ -675,6 +681,9 @@ async function onSubmit(_: FormSubmitEvent<ZProject>) {
               "
               @changed="refreshNamespaces"
             />
+          </template>
+          <template #local-only>
+            <ProjectLocalOnlyPanel :project-id="project.id" />
           </template>
           <template #danger>
             <ProjectDangerPanel
