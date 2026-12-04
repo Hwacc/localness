@@ -2,6 +2,7 @@ import { createError } from 'h3'
 import prisma from '#server/libs/prisma'
 import { fpTranslation, isUnnamedKey, UNNAMED_KEY_PREFIX } from '#shared/utils'
 import { DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
+import { dropLocalOnly } from '#server/helper/local-only'
 import type { ZApiV1Tag } from '#shared/schemas'
 import { writeSourceText } from '#server/helper/i18n'
 import { assertReleaseIdsInProject, setReleaseMembership, throwReleaseHttp } from '#server/helper/release'
@@ -172,6 +173,11 @@ async function bindOrCreateKey(
     })
     keyId = created.id
     keyIds.set(name, keyId)
+    await dropLocalOnly(
+      store as unknown as Pick<typeof prisma, 'localOnlyKey'>,
+      projectId,
+      [name]
+    )
   }
   if (tag.sourceText?.trim()) {
     const placeholder = isUnnamedKey(name)

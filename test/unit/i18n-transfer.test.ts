@@ -37,6 +37,7 @@ const db = vi.hoisted(() => ({
 
 vi.mock('#server/libs/prisma', () => {
   const tx = {
+    localOnlyKey: { deleteMany: async () => ({ count: 0 }) },
     i18nKey: {
       create: async ({ data }: any) => {
         db.calls.push('i18nKey.create')

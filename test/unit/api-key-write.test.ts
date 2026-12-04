@@ -24,6 +24,7 @@ const db = vi.hoisted(() => ({
   values: [] as Value[],
   logs: [] as { action: string; status: string }[],
   nextId: 100,
+  localOnly: [] as string[],
 }))
 
 function loadKey(row: Key | undefined) {
@@ -85,6 +86,11 @@ vi.mock('#server/libs/prisma', () => ({
         return row
       },
     },
+    localOnlyKey: {
+      deleteMany: async ({ where }: any) => {
+        db.localOnly = db.localOnly.filter((key) => !where.key.in.includes(key))
+      },
+    },
     translationLog: {
       create: async ({ data }: any) => db.logs.push(data),
     },
@@ -108,6 +114,7 @@ const v = (
 beforeEach(() => {
   db.nextId = 100
   db.logs = []
+  db.localOnly = ['home.cta', 'legacy.other']
   db.keys = [
     {
       id: 1,
@@ -123,6 +130,16 @@ beforeEach(() => {
 })
 
 describe('createKeyFromSource', () => {
+  it('drops the local-only row of a key it creates', async () => {
+    await createKeyFromSource({
+      projectId: 1,
+      userId: 7,
+      key: 'home.cta',
+      sourceText: 'Go',
+    })
+    expect(db.localOnly).toEqual(['legacy.other'])
+  })
+
   it('creates a named key and publishes its source text', async () => {
     const result = await createKeyFromSource({
       projectId: 1,

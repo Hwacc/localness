@@ -20,6 +20,7 @@ import {
   deliveryKeyState,
   projectLocales,
 } from '#server/helper/api-delivery'
+import { dropLocalOnly } from '#server/helper/local-only'
 import {
   assertReleaseIdsInProject,
   throwReleaseHttp,
@@ -181,6 +182,7 @@ export async function createKeyFromSource(params: {
     },
     select: { id: true },
   })
+  await dropLocalOnly(prisma, params.projectId, [name])
   await writeSourceText({
     projectId: params.projectId,
     i18nKeyId: record.id,

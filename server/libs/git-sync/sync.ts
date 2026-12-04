@@ -23,6 +23,7 @@ import { gitSyncError, gitSyncErrorCode } from './engine/errors'
 import { assertNoSyncRunning, withSyncLease } from './engine/lease'
 import { sourceLocaleOf } from '#server/helper/i18n'
 import { projectLocales } from '#server/helper/api-delivery'
+import { dropLocalOnly } from '#server/helper/local-only'
 import type { ThreeWayDecision } from './engine/three-way'
 import type { GitSyncBulkResolveResult } from '#shared/types/GitSync'
 import {
@@ -190,7 +191,7 @@ function localeOverride(
 /** Narrow view of the Prisma client so helpers work inside `$transaction`. */
 type PrismaLike = Pick<
   typeof prisma,
-  'i18nKey' | 'localeValue' | 'gitSyncBase' | 'gitSyncConflict'
+  'i18nKey' | 'localeValue' | 'gitSyncBase' | 'gitSyncConflict' | 'localOnlyKey'
 >
 
 /**
@@ -232,6 +233,7 @@ async function upsertDraft(
           }
         : {},
   })
+  await dropLocalOnly(db, params.projectId, [params.key])
   // A key with no source yet has nothing to be outdated against.
   const writtenAgainst =
     params.sourceFingerprint && record.fingerprint
