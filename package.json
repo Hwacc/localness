@@ -1,6 +1,6 @@
 {
   "name": "localness",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "private": true,
   "description": "The step before your TMS: tag UI screenshots, own your i18n keys, hand off clean source text.",
   "type": "module",

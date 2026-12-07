@@ -8,6 +8,11 @@ here after the tag is pushed; earlier history lives in `git log`.
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-07
+
+### Keys & Namespaces
+- Added local-only keys, with storage, delivery through the API, and management in the settings UI.
+
 ## [0.5.6] - 2026-12-04
 
 ### Keys & Namespaces
