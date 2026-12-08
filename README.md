@@ -152,8 +152,8 @@ is up to you.
 - 🧩 **Skills hub** — share the AI agent skills you use with your team: upload, browse and
   download them, filtered by the agents they work with.
 - 🔔 **Notifications** — in-app inbox for invitations, join requests and Git changes.
-- 🔐 **Authentication** — local accounts (bcrypt-hashed passwords) and optional Atlassian
-  sign-in limited by an email-domain allowlist.
+- 🔐 **Authentication** — local accounts, with optional Atlassian sign-in limited by an
+  email-domain allowlist.
 - 🗄️ **Image storage** — keep screenshots on a local volume, or in Qiniu Cloud OSS.
 - 🌙 **Dark-first UI** — built with Nuxt UI and Tailwind CSS 4.
 ## Tech Stack
