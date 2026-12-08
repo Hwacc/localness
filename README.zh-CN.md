@@ -80,24 +80,36 @@ Localness 负责翻译之前的那一段：把各方写的源文收集起来，�
 
 ## 功能
 
-- 📸 **截图优先的工作流**：把 UI 截图上传为 Page，在基于 [Leafer UI](https://www.leaferjs.com/) 的画布编辑器里标注。可以画框、缩放、移动、锁定、调整顺序，支持撤销 / 重做。
-- 🖌️ **Figma 插件**（`localness-plugin`）：**Capture** 把 Figma 画板采集为 Page 并自动给文本图层打 Tag，**Preview** 在设计稿旁预览已发布译文、找出溢出的文字。
-- 🛠️ **开发者工具**（`localness-tools`）：类型化 SDK（`@localness/sdk`）、`localness` CLI（`@localness/cli`）和 VS Code 扩展，共用 `localness.config.json`。见[开发者工具](#开发者工具)。
-- 🔤 **OCR 辅助**：识别 Tag 区域内的文字（[OCR.Space](https://ocr.space/) API），预填源文。
-- 🤖 **AI 辅助命名 key**：根据 Tag 上下文，通过任意兼容 OpenAI 的接口建议 key 名；可按功能单独配置。
-- 🌐 **词条表**：左栏按 key 和原文列出词条，用圆点显示各语言覆盖情况；右栏是选中词条的详情——截图上下文、原文、各语言译文（自动保存）、发行标签和 Git 同步。支持批量发布、导入，以及给占位 key 用 AI 起名。
-- 🧹 **一致性检查**（Plus）：扫描项目里不同 key 下的重复原文、占位符 / 数字 / 标签与源文对不上的译文、风格问题和无人引用的 key，并在评审抽屉里逐条修复。
-- 🏷️ **发行标签（Release）**：给 key 打上类似版本号的标签（如 `v1.3`、`sprint-12`），在词条表、导出和交付 API 中按标签筛选。
-- 📦 **导出**：下载 XLSX（含一张在原截图上画出 Tag 的预览表）或 JSON（扁平结构，或按 i18n 框架分层）。
-- 🔁 **Git 同步（交接给 TMS）**：把源文推到 TMS 读取的 Git 仓库，再把译文拉回来；支持预览、三方合并和界面化的冲突处理。内置 LILT 批次布局和通用的「每种语言一个 JSON」布局（没有 TMS 时也可以直接指向应用的多语言目录），其他布局可以按 adapter 扩展（见 [`server/libs/git-sync/README.md`](server/libs/git-sync/README.md)）。
-- 👥 **团队与权限**：邀请码加入团队，owner / editor / viewer 角色，每个项目有自己的 owner。
-- 🔌 **交付 API 与 MCP**：`v1` API（`projects` / `meta` / `locales/:locale` / `bundle`，另有一组供设计工具导入画板的写接口），由个人访问 token 保护；MCP 服务让 AI 编程助手直接查询 key。
-- 🧩 **Skills**：挂载项目知识包，AI agent 通过 API / MCP 使用。
-- 🔔 **通知**：团队邀请和协作事件的站内通知。
-- 🔐 **认证**：本地用户名 / 密码账号（scrypt 哈希），可选 Atlassian OAuth，并按邮箱域名白名单限制。
-- 🗄️ **可插拔的图片存储**：截图存本地卷，或使用七牛云 OSS。
-- 🌙 **深色优先的界面**：基于 Nuxt UI 和 Tailwind CSS 4。
+**把源文送进来**
 
+- 📸 **截图标注**：把 UI 截图上传为 Page，在基于 [Leafer UI](https://www.leaferjs.com/) 的画布编辑器里给文案画框，支持撤销 / 重做和锁定。
+- 🖌️ **Figma 插件**（`localness-plugin`）：**Capture** 把 Figma 画板采集为 Page 并自动给文本图层打 Tag，**Preview** 在设计稿旁预览已发布译文、找出溢出的文字。
+- 🔤 **OCR**：识别框内文字、预填源文，可用 OCR.Space 或自建的 PaddleX。
+- 📥 **导入**：从已有的 JSON / XLSX 语言文件导入词条，写入前先预览新增和变化的条目。
+- 🔌 **写入 API**：其他系统用 `write` token 把源文写进来，见 [API 与 MCP](#api-与-mcp)。
+
+**管好它**
+
+- 🌐 **词条表**：每条词条的源文、各语言覆盖、截图上下文和历史；改草稿、整体或按语言发布、复制或移动到其他项目。
+- 🤖 **AI 辅助**：根据截图上下文建议 key 名，把空着的语言预翻成草稿，接任意兼容 OpenAI 的接口。
+- 🗂️ **key 治理**：命名规范（项目前缀 + 页面 Key Path）、Namespace，以及发行标签（如 `v1.3`、`sprint-12`），在词条表、导出和 API 中按标签筛选。
+- 🧹 **一致性检查**（Plus）：找出不同 key 下的重复原文、占位符 / 数字 / 标签与源文对不上的译文、风格问题和无人引用的 key，并在评审抽屉里逐条修复。
+
+**交接与交付**
+
+- 🔁 **Git 同步**：通过 Git 仓库推送源文、拉回译文，支持预览、三方合并、冲突卡片和可选的自动拉取。布局有 LILT 批次和「每种语言一个文件」两种，后者可以直接指向应用的多语言目录；其他布局可以按 adapter 扩展（见 [`server/libs/git-sync/README.md`](server/libs/git-sync/README.md)）。
+- 📦 **导出**：XLSX（含画好 Tag 的截图）或每种语言一个扁平 JSON，只含已发布文案。
+- 🔌 **读取 API 与 MCP**：应用和构建工具取已发布译文；AI 编程助手通过只读的 MCP 服务查 key。
+- 🛠️ **开发者工具**（`localness-tools`）：SDK、`localness` CLI、VS Code 扩展，以及给 AI 编程助手用的 Agent Skills，见[开发者工具](#开发者工具)。
+
+**团队与平台**
+
+- 👥 **团队与权限**：Team Owner / Team Member 两种角色、Project Owner、邀请码、按人邀请和申请加入。
+- 🧩 **Skills 广场**：在团队内分享你正在使用的 AI agent skills，上传、浏览、下载，并按适用的 agent 筛选。
+- 🔔 **通知**：站内收件箱，接收邀请、加入申请和 Git 变更提醒。
+- 🔐 **认证**：本地账号（bcrypt 哈希密码），可选 Atlassian 登录，并按邮箱域名白名单限制。
+- 🗄️ **图片存储**：截图存本地卷，或存七牛云 OSS。
+- 🌙 **深色优先的界面**：基于 Nuxt UI 和 Tailwind CSS 4。
 ## 技术栈
 
 | 层级     | 技术                                                                 |

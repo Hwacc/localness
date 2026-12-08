@@ -106,48 +106,56 @@ is up to you.
 
 ## Features
 
-- 📸 **Screenshot-first workflow** — upload UI screenshots as Pages and annotate them in a
-  canvas editor built on [Leafer UI](https://www.leaferjs.com/): draw, resize, move, lock,
-  and reorder tags with undo/redo support.
+**Bring source text in**
+
+- 📸 **Screenshot tagging** — upload UI screenshots as pages and draw tags around text in a
+  canvas editor built on [Leafer UI](https://www.leaferjs.com/), with undo/redo and locking.
 - 🖌️ **Figma plugin** (`localness-plugin`) — **Capture** a Figma frame as a page with its
   text layers tagged, and **Preview** published translations next to the design to spot
   overflow.
-- 🛠️ **Developer tooling** (`localness-tools`) — a typed SDK (`@localness/sdk`), the
-  `localness` CLI (`@localness/cli`) and a VS Code extension, all driven by a shared
-  `localness.config.json`. See [Developer tooling](#developer-tooling).
-- 🔤 **OCR assist** — recognize text inside a tag region ([OCR.Space](https://ocr.space/) API)
-  and prefill the source text.
-- 🤖 **AI-assisted key naming** — suggest i18n key names from the tag's context via any
-  OpenAI-compatible endpoint, with per-feature configuration overrides.
-- 🌐 **Key table** — a key list read by name and source text, with per-locale coverage dots,
-  and an inspector beside it: screenshot context, source, every translation (autosaved),
-  releases and Git sync. Bulk publish, import, and AI naming for placeholder keys.
-- 🧹 **Consistency checks** (Plus) — scan a project for duplicate source text under different
-  keys, translations whose placeholders, numbers, or tags no longer match the source, style
-  issues, and orphan keys; fix them from a review drawer.
-- 🏷️ **Releases** — version-like labels (e.g. `v1.3`, `sprint-12`) assigned to keys for
-  filtering across the translations table, export, and the delivery API.
-- 📦 **Export** — download XLSX (including a painted preview sheet of tags on the source
-  screenshots) or JSON (flat, or structured for your i18n framework).
-- 🔁 **Git Sync (TMS hand-off)** — push source text to the Git repository your TMS reads,
-  and pull translations back, with preview, three-way merge, and UI-based conflict
-  resolution. Ships with a LILT batch layout and a generic "one JSON per locale" layout, which
-  can also point straight at your app's locale directory when there is no TMS; more layouts
-  can be added as adapters (see
-  [`server/libs/git-sync/README.md`](server/libs/git-sync/README.md)).
-- 👥 **Teams & permissions** — teams with invite codes, owner/editor/viewer roles, and
-  per-project owners.
-- 🔌 **Delivery API & MCP** — a `v1` API (`projects` / `meta` / `locales/:locale` / `bundle`,
-  plus a write surface a design tool imports frames through) protected by personal access
-  tokens, plus an MCP server so AI coding agents can query keys directly.
-- 🧩 **Skills** — attach project knowledge packages that AI agents consume through the API/MCP.
-- 🔔 **Notifications** — in-app notifications for team invitations and collaboration events.
-- 🔐 **Authentication** — local username/password accounts (scrypt-hashed), with optional
-  Atlassian OAuth restricted by an email-domain allowlist.
-- 🗄️ **Pluggable image storage** — keep uploaded screenshots on a local volume, or use
-  Qiniu Cloud OSS.
-- 🌙 **Dark-first UI** — built with Nuxt UI and Tailwind CSS 4.
+- 🔤 **OCR** — read the text inside a tag to prefill the source, via OCR.Space or a
+  self-hosted PaddleX.
+- 📥 **Import** — bring keys in from existing JSON or XLSX locale files, previewing new and
+  changed entries before anything is written.
+- 🔌 **Write API** — other systems send source text in with a `write` token. See
+  [API & MCP](#api--mcp).
 
+**Manage it**
+
+- 🌐 **Key table** — every key with its source, per-locale coverage, screenshot context and
+  history; edit drafts, publish all locales or just one, copy or move keys to another project.
+- 🤖 **AI assist** — suggest key names from screenshot context, and pre-translate empty
+  locales into drafts, through any OpenAI-compatible endpoint.
+- 🗂️ **Key governance** — naming rules (project prefix + page key path), namespaces, and
+  release labels (e.g. `v1.3`, `sprint-12`) to filter keys across the table, export and API.
+- 🧹 **Consistency checks** (Plus) — find duplicate source text under different keys,
+  translations whose placeholders, numbers or tags no longer match, style issues and orphan
+  keys, and fix them from a review drawer.
+
+**Hand it off and deliver**
+
+- 🔁 **Git sync** — push source text and pull translations through a Git repository, with
+  preview, three-way merge, conflict cards and optional auto pull. Layouts: LILT batches, or
+  one file per locale, which can point straight at your app's locale folder; more can be
+  added as adapters (see [`server/libs/git-sync/README.md`](server/libs/git-sync/README.md)).
+- 📦 **Export** — XLSX with the tagged screenshots, or flat JSON per locale; published text
+  only.
+- 🔌 **Read API & MCP** — apps and build tools fetch published translations; AI coding agents
+  look up keys through a read-only MCP server.
+- 🛠️ **Developer tooling** (`localness-tools`) — SDK, `localness` CLI, VS Code extension and
+  Agent Skills for coding agents. See [Developer tooling](#developer-tooling).
+
+**Team and platform**
+
+- 👥 **Teams & permissions** — Team Owner and Team Member roles, Project Owners, invite codes,
+  personal invites and join requests.
+- 🧩 **Skills hub** — share the AI agent skills you use with your team: upload, browse and
+  download them, filtered by the agents they work with.
+- 🔔 **Notifications** — in-app inbox for invitations, join requests and Git changes.
+- 🔐 **Authentication** — local accounts (bcrypt-hashed passwords) and optional Atlassian
+  sign-in limited by an email-domain allowlist.
+- 🗄️ **Image storage** — keep screenshots on a local volume, or in Qiniu Cloud OSS.
+- 🌙 **Dark-first UI** — built with Nuxt UI and Tailwind CSS 4.
 ## Tech Stack
 
 | Layer      | Technology                                                             |
