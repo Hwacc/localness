@@ -1,8 +1,8 @@
 # Localness
 
-The step before a TMS: screenshot tagging, i18n key store, and hand-off to the TMS through Git. Built for designers and developers, not translators. **Not** a TMS and **not** a headless CMS.
+The step before a TMS: it collects source text from everyone who writes it (UI/design, product managers, copywriters, operations, developers, third parties), manages it in one place (screenshot tagging, i18n key store), and hands it off to the TMS through Git. Built for the people who produce source text, not translators. **Not** a TMS and **not** a headless CMS.
 
-Before adding a feature, ask: does it help a designer or developer, or a translator? Translator work (workbench, review flow, TM, glossary, QA for translators) belongs to the TMS.
+Before adding a feature, ask: does it help someone get source text in and keep it well managed, or does it help a translator translate? Translator work (workbench, review flow, TM, glossary, QA for translators) belongs to the TMS.
 
 Product memory: Obsidian vault `项目/Localness.md` and `项目/Localness/`. Read those before non-trivial work; write decisions back there. **Do not duplicate narrative in this file.** No secrets, `.env` values, or internal URLs in the repo or vault.
 

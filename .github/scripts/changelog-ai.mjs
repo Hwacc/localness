@@ -38,7 +38,7 @@ if (commits.length === 0) {
   process.exit(0)
 }
 
-const prompt = `You write release notes for "Localness", a tool for designers and developers (screenshot tagging, i18n key store, Git hand-off to a TMS).
+const prompt = `You write release notes for "Localness", the step before a TMS: it collects source text from designers, product managers, copywriters, operations, developers and third parties, manages it (screenshot tagging, i18n key store), and hands it off to a TMS through Git.
 
 Rewrite these commit subjects as concise, user-facing release notes in English.
 

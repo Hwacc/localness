@@ -17,17 +17,20 @@
 
 ## Localness 是什么？
 
-Localness 是翻译管理系统（TMS）的**前一站**，服务对象是**设计师和开发者**，不是译者。
+Localness 是翻译管理系统（TMS）的**前一站**。源文来自很多地方：UI 设计、产品经理、文案、运营、开发，甚至第三方。Localness 把它们收集起来统一管理，再交给 TMS。服务对象是**源文的生产者**，不是译者。
 
-多语言的麻烦大多发生在翻译之前：文案靠人工从设计稿里抠出来，key 命名五花八门，同一句话散落在三个 key 下，译者拿到的文本也不知道出现在界面哪里。Localness 负责把这一段理顺，再把源文交给你正在用的 TMS，并把译文取回交付给开发。
+多语言的麻烦大多发生在翻译之前：源文散落在设计稿、表格、聊天记录、代码和其他系统里，key 命名五花八门，同一句话散落在三个 key 下，译者拿到的文本也不知道出现在界面哪里。Localness 负责把这一段理顺，再把源文交给你正在用的 TMS，并把译文取回交付给开发。
 
 ```mermaid
 flowchart LR
     D["🎨 设计师<br/>Figma 画板 · UI 截图"]
+    PM["📝 产品 · 文案 · 运营<br/>表格 · 在线编辑"]
+    DEVIN["💻 开发者<br/>locale 文件"]
+    X["🔌 第三方<br/>其他系统"]
     subgraph L["Localness"]
         direction TB
         T["在截图上<br/>框选文案"]
-        K["i18n key 命名、<br/>去重与检查"]
+        K["收集源文，<br/>i18n key 命名、去重与检查"]
         P["发布源文"]
         T --> K --> P
     end
@@ -36,6 +39,9 @@ flowchart LR
     DEV["💻 开发者<br/>导出 · 交付 API · MCP"]
 
     D -->|Figma 插件 · 上传截图| T
+    PM -->|导入 · 编辑| K
+    DEVIN -->|CLI 推送| K
+    X -->|写入 API| K
     P -->|推送源文| G
     G <-->|TMS 的 Git 连接器| TMS
     G -->|拉回译文| K
@@ -43,7 +49,7 @@ flowchart LR
 
     classDef ext fill:#1f2937,stroke:#6b7280,color:#e5e7eb
     classDef core fill:#064e3b,stroke:#10b981,color:#ecfdf5
-    class D,TMS,DEV,G ext
+    class D,PM,DEVIN,X,TMS,DEV,G ext
     class T,K,P core
 ```
 
@@ -58,9 +64,11 @@ Localness 的核心是把三件事绑在一起：
 **Page** 是上传到项目里的一张 UI 截图。你在截图上画 **Tag**，也就是框住真实界面元素的矩形。每个 Tag 绑定一个 **i18n key**，key 为项目配置的每种语言各存一份文本。其余功能都围绕这层绑定展开：
 
 - **面向设计师**：用 Figma 插件把画板直接采集为 Page，或上传截图后用 OCR 提取文案，每条文案都带着它在界面上的位置；还能在 Figma 里预览译文，找出放不下的文字。
+- **面向产品、文案与运营**：从表格导入源文，或直接在词条表里撰写、修改，与其他来源一样经过 key 治理。
+- **面向第三方**：其他系统用个人访问 token，通过交付 API 的写入接口写入源文。
 - **key 治理**：AI 辅助命名、命名规范、重复与一致性检查、发行标签。
 - **交接**：Git 同步把源文推到 TMS 监听的仓库，再把译文拉回来；支持预览、三方合并和冲突卡片。
-- **面向开发者**：导出 XLSX / JSON、由 token 保护的交付 API，以及供 AI 编程助手使用的 MCP 服务。
+- **面向开发者**：用 `localness` CLI 推送 locale 文件；导出 XLSX / JSON、由 token 保护的交付 API，以及供 AI 编程助手使用的 MCP 服务。
 
 ### 它不是什么
 

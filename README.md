@@ -17,21 +17,27 @@
 
 ## What is Localness?
 
-Localness is the step **before** a translation management system (TMS). It is built for
-**designers and developers**, not for translators.
+Localness is the step **before** a translation management system (TMS). Source text comes from
+many places: UI design, product managers, copywriters, operations, developers, and third
+parties. Localness collects it, manages it in one place, and hands it to your TMS. It is built
+for the people who produce source text, not for translators.
 
-Most localization pain starts before translation: strings are pulled out of designs by hand,
-keys are named inconsistently, the same sentence lives under three keys, and translators get
-text with no idea where it appears. Localness fixes that end of the pipeline, then hands the
-source text to whichever TMS you already use and brings the translations back for developers.
+Most localization pain starts before translation: source text arrives scattered across design
+files, spreadsheets, chat threads, code and other systems; keys are named inconsistently, the
+same sentence lives under three keys, and translators get text with no idea where it appears.
+Localness fixes that end of the pipeline, then hands the source text to whichever TMS you
+already use and brings the translations back for developers.
 
 ```mermaid
 flowchart LR
     D["🎨 Designers<br/>Figma frames · UI screenshots"]
+    PM["📝 Product · copy · ops<br/>Spreadsheets · inline edits"]
+    DEVIN["💻 Developers<br/>Locale files"]
+    X["🔌 Third parties<br/>Other systems"]
     subgraph L["Localness"]
         direction TB
         T["Tag regions<br/>on screenshots"]
-        K["Name, dedupe &<br/>check i18n keys"]
+        K["Collect, name, dedupe &<br/>check i18n keys"]
         P["Publish<br/>source text"]
         T --> K --> P
     end
@@ -40,6 +46,9 @@ flowchart LR
     DEV["💻 Developers<br/>Export · Delivery API · MCP"]
 
     D -->|Figma plugin · upload| T
+    PM -->|import · edit| K
+    DEVIN -->|CLI push| K
+    X -->|write API| K
     P -->|push source| G
     G <-->|TMS Git connector| TMS
     G -->|pull translations| K
@@ -47,7 +56,7 @@ flowchart LR
 
     classDef ext fill:#1f2937,stroke:#6b7280,color:#e5e7eb
     classDef core fill:#064e3b,stroke:#10b981,color:#ecfdf5
-    class D,TMS,DEV,G ext
+    class D,PM,DEVIN,X,TMS,DEV,G ext
     class T,K,P core
 ```
 
@@ -66,12 +75,17 @@ text value per configured locale. Everything else serves that binding:
 - **For designers** — capture a Figma frame as a page with the Figma plugin, or upload a
   screenshot and pick strings with OCR; every string keeps its visual context. Preview
   translations back in Figma to spot text that no longer fits.
+- **For product, copy and operations** — import source text from spreadsheets, or write and
+  edit it directly in the Translations table. It goes through the same key governance as
+  everything else.
+- **For third parties** — other systems write source text through the delivery API's write
+  surface with a personal access token.
 - **Key governance** — AI-assisted naming, naming rules, duplicate and consistency checks,
   release labels.
 - **Hand-off** — Git sync pushes source text to the repository your TMS watches and pulls
   translations back, with preview, three-way merge, and conflict cards.
-- **For developers** — export to XLSX/JSON, a token-protected delivery API, and an MCP server
-  for AI coding agents.
+- **For developers** — push locale files with the `localness` CLI; export to XLSX/JSON, a
+  token-protected delivery API, and an MCP server for AI coding agents.
 
 ### What it is not
 
