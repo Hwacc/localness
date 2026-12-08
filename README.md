@@ -88,41 +88,30 @@ text value per configured locale. Everything else serves that binding:
   extension, Agent Skills that teach coding agents the workflow, export to XLSX/JSON, a
   token-protected delivery API, and an MCP server for AI coding agents.
 
-### What it is not
+### Where it fits
 
-- **Not a TMS.** No translator workbench, task assignment, review workflow, translation
-  memory, or per-word billing. Those belong to your TMS; Localness integrates with it instead
-  of replacing it.
-  **No TMS yet?** Point Git sync's one-file-per-locale layout straight at your app's locale
-  directory and translate in the key table (with AI pre-translation). For a small team,
-  Localness then works as a lightweight TMS on its own.
-- **Not a headless CMS.** It models pages, tags, keys, locales, and releases — nothing else.
-- **Not a screenshot gallery.** A screenshot without tags and keys is only a starting point.
+Localness takes care of everything that happens before translation: gathering source text
+from everyone who writes it, and keeping the keys clean. How the text then gets translated
+is up to you.
 
-### Draft vs. Published
-
-Every text value has two layers. Editing writes to a **draft**; an explicit publish action
-snapshots the draft into the **published** layer, which is what exports, the delivery API,
-and MCP tools read. As long as you don't unpublish, you can keep editing drafts without changing what consumers already see.
-
-**Unpublish takes the text offline; it is not a draft edit.** It clears the published layer instead of restoring an
-earlier version, so the key disappears from exports, the delivery API, and MCP until you
-publish it again.
+- **With a TMS** — Localness hands clean source text, with its screenshot context, to the TMS
+  your translators already use (LILT, Crowdin, Lokalise, Phrase…) and brings the
+  translations back. Translator workflows, review, and translation memory stay in the TMS.
+- **Without a TMS** — connect Git sync straight to your app's locale folder and translate in
+  the key table, with AI pre-translation to get a first draft. For a small team, Localness
+  covers the whole loop on its own.
+- **UI text, not general content** — Localness manages interface strings and where they
+  appear: pages, tags, keys, locales, and releases. Articles and marketing pages belong in a
+  CMS.
 
 ## Features
 
 - 📸 **Screenshot-first workflow** — upload UI screenshots as Pages and annotate them in a
   canvas editor built on [Leafer UI](https://www.leaferjs.com/): draw, resize, move, lock,
   and reorder tags with undo/redo support.
-- 🖌️ **Figma plugin** (`localness-plugin`) — **Capture** turns a top-level Figma
-  frame into a page: its screenshot, one tag per text layer, and the source text, matched to
-  existing keys (new or unnamed keys get a placeholder you can rename later). Re-capturing
-  updates the page and publishes changed source text. **Preview** lays out published
-  translations next to your frames, one row per language, and flags layers that may overflow.
-  A project and release bar scopes everything to one project and release label. Connects
-  through the delivery API with a personal access token (Read & write for Capture); the
-  instance must be served over HTTPS and answer CORS on `/api/v1/**`. Use a plugin version
-  whose major version matches your instance.
+- 🖌️ **Figma plugin** (`localness-plugin`) — **Capture** a Figma frame as a page with its
+  text layers tagged, and **Preview** published translations next to the design to spot
+  overflow.
 - 🛠️ **Developer tooling** (`localness-tools`) — a typed SDK (`@localness/sdk`), the
   `localness` CLI (`@localness/cli`) and a VS Code extension, all driven by a shared
   `localness.config.json`. See [Developer tooling](#developer-tooling).
@@ -283,22 +272,19 @@ All configuration is environment-based; in Docker it comes from `.env.docker`
 | `NUXT_OAUTH_ATLASSIAN_*`                         | Optional Atlassian OAuth client                                   |
 | `NUXT_ATLASSIAN_ALLOWED_EMAIL_DOMAINS`           | Email-domain allowlist — empty means deny everyone               |
 
-## API & MCP for Consumers
+## API & MCP
 
-Published translations are delivered read-only, protected by personal access tokens. A token
-names the projects it may reach, and its reach is re-checked against the owner's team
-memberships on every request, so it stops working when they leave the team:
+The `/api/v1` API is protected by personal access tokens. Each token names the projects it may
+reach and is re-checked against its owner's team memberships on every request.
 
-- `GET /api/v1/projects` — which projects this token can address
-- `GET /api/v1/meta` — project metadata, locales, releases
-- `GET /api/v1/locales/:locale` — all published keys for one locale
-- `GET /api/v1/bundle` — the full published bundle
+- **Read** — published translations for apps and build tools: `projects`, `meta`,
+  `locales/:locale`, `bundle`.
+- **Write** — a `write` token lets design tools and other systems send source text in: create
+  pages and keys, tag text, and edit drafts. Nothing is published through the API.
+- **MCP** — `/mcp?project=<id-or-name>` lets AI coding agents look up keys and published
+  translations (read-only).
 
-When a token reaches exactly one project, its requests name none — which is every token minted
-before tokens became personal, so nothing about those callers changed.
-
-An MCP endpoint (`/mcp?project=<id-or-name>`) exposes the same data to AI coding agents. See
-[`docs/run-book/12-api-mcp.md`](docs/run-book/12-api-mcp.md) (Chinese) for details.
+Endpoint reference: [`docs/run-book/12-api-mcp.md`](docs/run-book/12-api-mcp.md) (Chinese).
 
 ## Developer tooling
 
@@ -316,15 +302,14 @@ with a personal access token:
     translation editing (saved as drafts), extracting hardcoded text into keys, release
     labels. Published on the VS Code Marketplace and Open VSX.
   - Locale files and sync settings are described by a shared `localness.config.json`.
-- **`localness-plugin`** — the Figma plugin described above. Its repository is private; the
-  plugin is handed out as a zip and loaded through Figma's *Import plugin from manifest*.
-  Contact the maintainer for access.
+- **`localness-plugin`** — the Figma plugin described above, loaded through Figma's *Import
+  plugin from manifest*.
 
 ## Documentation
 
 - [`docker/README.md`](docker/README.md) — deployment, upgrades, backup, OAuth, AI prompts (English)
 - [`localness-tools`](https://github.com/Hwacc/localness-tools) — SDK, CLI and VS Code extension docs
-- Figma plugin (`localness-plugin`) — install, connect, project/release, Capture, Preview; private repository; its README ships with the plugin zip
+- Figma plugin (`localness-plugin`) — install, connect, project/release, Capture, Preview; see the README that ships with the plugin
 - [`docs/run-book/`](docs/run-book/00-menu.md) — full product manual: teams, projects,
   releases, editor, translations, export, Git sync, API/MCP, skills, permissions (Chinese)
 

@@ -70,23 +70,18 @@ Localness 的核心是把三件事绑在一起：
 - **交接**：Git 同步把源文推到 TMS 监听的仓库，再把译文拉回来；支持预览、三方合并和冲突卡片。
 - **面向开发者**：`localness` CLI 推送 / 拉取 locale 文件、VS Code 扩展、教会 AI 编程助手工作流的 Agent Skills，以及导出 XLSX / JSON、由 token 保护的交付 API 和 MCP 服务。
 
-### 它不是什么
+### 它在哪个位置
 
-- **不是 TMS。** 没有译者工作台、任务分派、审校流程、翻译记忆库，也不按字数计费。这些属于你的 TMS，Localness 与它对接，而不是取代它。
-  **还没有 TMS？** 把 Git 同步的「每种语言一个文件」布局直接指向应用的多语言目录，在词条表里翻译（可用 AI 预翻），小团队就能把 Localness 当作一个轻量 TMS 使用。
-- **不是 Headless CMS。** 只管 Page、Tag、key、语言和发行标签，别的都不管。
-- **不是截图图库。** 一张没有 Tag 和 key 的截图只是起点。
+Localness 负责翻译之前的那一段：把各方写的源文收集起来，把 key 管干净。至于怎么翻译，由你决定。
 
-### 草稿与发布
-
-每份文本都有两层。编辑写入**草稿**；明确执行发布后，草稿被快照到**已发布**层。导出、交付 API 和 MCP 读的都是已发布层，所以只要不取消发布，你就可以继续改草稿，不影响已经在用的人。
-
-**取消发布等于下线该文本，不是改草稿。** 它会清空已发布层，而不是回到旧版本；在重新发布之前，这条 key 会从导出、交付 API 和 MCP 中消失。
+- **配合 TMS**：Localness 把干净的源文连同截图上下文交给译者正在用的 TMS（LILT、Crowdin、Lokalise、Phrase 等），再把译文取回来。译者的工作流、审校和翻译记忆库都留在 TMS 里。
+- **没有 TMS**：把 Git 同步直接连到应用的多语言目录，在词条表里翻译，先用 AI 预翻出一版草稿。对小团队来说，Localness 自己就能跑通整个流程。
+- **管界面文案，不管通用内容**：Localness 管的是界面上的文案和它们出现的位置——Page、Tag、key、语言和发行标签。文章、营销页这类内容应该放在 CMS 里。
 
 ## 功能
 
 - 📸 **截图优先的工作流**：把 UI 截图上传为 Page，在基于 [Leafer UI](https://www.leaferjs.com/) 的画布编辑器里标注。可以画框、缩放、移动、锁定、调整顺序，支持撤销 / 重做。
-- 🖌️ **Figma 插件**（`localness-plugin`）：**Capture** 把顶层 Figma 画板变成一个 Page，包括截图、每个文本图层一个 Tag 和源文，并自动匹配已有 key（新 key 或未命名的图层会得到占位 key，之后可改名）；重新 Capture 会更新 Page 并发布有变化的源文。**Preview** 在画板旁按语言逐行排出已发布译文，标出可能溢出的图层。顶部的项目 / 发行标签栏把所有操作限定在某个项目和发行标签内。插件通过交付 API 和个人访问 token 连接实例（Capture 需要 Read & write token），实例必须走 HTTPS 并对 `/api/v1/**` 响应 CORS；插件与实例的主版本号需一致。
+- 🖌️ **Figma 插件**（`localness-plugin`）：**Capture** 把 Figma 画板采集为 Page 并自动给文本图层打 Tag，**Preview** 在设计稿旁预览已发布译文、找出溢出的文字。
 - 🛠️ **开发者工具**（`localness-tools`）：类型化 SDK（`@localness/sdk`）、`localness` CLI（`@localness/cli`）和 VS Code 扩展，共用 `localness.config.json`。见[开发者工具](#开发者工具)。
 - 🔤 **OCR 辅助**：识别 Tag 区域内的文字（[OCR.Space](https://ocr.space/) API），预填源文。
 - 🤖 **AI 辅助命名 key**：根据 Tag 上下文，通过任意兼容 OpenAI 的接口建议 key 名；可按功能单独配置。
@@ -219,18 +214,15 @@ docker compose exec localness tsx scripts/register.ts
 | `NUXT_OAUTH_ATLASSIAN_*`                         | 可选的 Atlassian OAuth 客户端                                 |
 | `NUXT_ATLASSIAN_ALLOWED_EMAIL_DOMAINS`           | 邮箱域名白名单，留空表示拒绝所有人                            |
 
-## 面向调用方的 API 与 MCP
+## API 与 MCP
 
-已发布的译文以只读方式对外提供，由个人访问 token 保护。token 会写明它能访问哪些项目；每次请求都会按 token 所有者当前的团队成员身份重新校验，所有者离开团队后 token 随即失效：
+`/api/v1` 由个人访问 token 保护。每个 token 写明它能访问哪些项目，每次请求都会按所有者当前的团队成员身份重新校验。
 
-- `GET /api/v1/projects`：这个 token 能访问哪些项目
-- `GET /api/v1/meta`：项目元数据、语言、发行标签
-- `GET /api/v1/locales/:locale`：某种语言的全部已发布 key
-- `GET /api/v1/bundle`：完整的已发布数据包
+- **读取**：给应用和构建工具取已发布译文，`projects`、`meta`、`locales/:locale`、`bundle`。
+- **写入**：`write` token 让设计工具和其他系统把源文送进来——建页面和词条、给文案打 Tag、改草稿。API 不会替你发布。
+- **MCP**：`/mcp?project=<id-or-name>` 让 AI 编程助手查 key 和已发布译文（只读）。
 
-如果一个 token 只能访问一个项目，请求里无需指定项目。token 改为个人所有之前签发的旧 token 都属于这种情况，所以这些调用方不需要任何改动。
-
-MCP 端点（`/mcp?project=<id-or-name>`）把同样的数据提供给 AI 编程助手。详见 [`docs/run-book/12-api-mcp.md`](docs/run-book/12-api-mcp.md)。
+接口详见 [`docs/run-book/12-api-mcp.md`](docs/run-book/12-api-mcp.md)。
 
 ## 开发者工具
 
@@ -241,13 +233,13 @@ MCP 端点（`/mcp?project=<id-or-name>`）把同样的数据提供给 AI 编程
   - `@localness/cli`：`localness` 命令，包括 `init`、`diff`、`pull`、`push` / `apply`、`sync`、`match`、`suggest-name`、`review`（打开页面为提取的文案选 key，或审批 push 计划）和 `skill install`（让编码 agent 学会这套流程）。所有命令支持 `--json` 输出和稳定的退出码，token 读自 `LOCALNESS_TOKEN`。
   - VS Code 扩展：悬浮与行内提示、诊断、Keys 与 Local Files 视图、译文编辑（存为草稿）、把硬编码文案提取为 key、发行标签。已发布到 VS Code Marketplace 和 Open VSX。
   - locale 文件与同步设置由共用的 `localness.config.json` 描述。
-- **`localness-plugin`**：上文的 Figma 插件，仓库为私有，以 zip 形式分发，通过 Figma 的 *Import plugin from manifest* 加载，需要的话请联系维护者获取。
+- **`localness-plugin`**：上文的 Figma 插件，通过 Figma 的 *Import plugin from manifest* 加载。
 
 ## 文档
 
 - [`docker/README.md`](docker/README.md)：部署、升级、备份、OAuth、AI prompt（英文）
 - [`localness-tools`](https://github.com/Hwacc/localness-tools)：SDK、CLI 与 VS Code 扩展文档
-- Figma 插件（`localness-plugin`）：安装、连接、项目 / 发行标签、Capture 与 Preview 的说明见插件 zip 内的 README（仓库私有）
+- Figma 插件（`localness-plugin`）：安装、连接、项目 / 发行标签、Capture 与 Preview 的说明见插件自带的 README
 - [`docs/run-book/`](docs/run-book/00-menu.md)：完整产品手册，涵盖团队、项目、发行标签、编辑器、词条表、导出、Git 同步、API / MCP、Skills、权限
 
 ## 许可证
