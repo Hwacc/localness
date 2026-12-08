@@ -36,7 +36,7 @@ flowchart LR
     end
     G[("Git 仓库")]
     TMS["🌐 你的 TMS<br/>LILT · Crowdin · Lokalise · Phrase<br/><i>译者 · 审校 · 翻译记忆库</i>"]
-    DEV["💻 开发者<br/>导出 · 交付 API · MCP"]
+    DEV["💻 开发者<br/>导出 · 交付 API · MCP<br/>CLI · Agent Skills · VS Code"]
 
     D -->|Figma 插件 · 上传截图| T
     PM -->|导入 · 编辑| K
@@ -68,11 +68,12 @@ Localness 的核心是把三件事绑在一起：
 - **面向第三方**：其他系统用个人访问 token，通过交付 API 的写入接口写入源文。
 - **key 治理**：AI 辅助命名、命名规范、重复与一致性检查、发行标签。
 - **交接**：Git 同步把源文推到 TMS 监听的仓库，再把译文拉回来；支持预览、三方合并和冲突卡片。
-- **面向开发者**：用 `localness` CLI 推送 locale 文件；导出 XLSX / JSON、由 token 保护的交付 API，以及供 AI 编程助手使用的 MCP 服务。
+- **面向开发者**：`localness` CLI 推送 / 拉取 locale 文件、VS Code 扩展、教会 AI 编程助手工作流的 Agent Skills，以及导出 XLSX / JSON、由 token 保护的交付 API 和 MCP 服务。
 
 ### 它不是什么
 
 - **不是 TMS。** 没有译者工作台、任务分派、审校流程、翻译记忆库，也不按字数计费。这些属于你的 TMS，Localness 与它对接，而不是取代它。
+  **还没有 TMS？** 把 Git 同步的「每种语言一个文件」布局直接指向应用的多语言目录，在词条表里翻译（可用 AI 预翻），小团队就能把 Localness 当作一个轻量 TMS 使用。
 - **不是 Headless CMS。** 只管 Page、Tag、key、语言和发行标签，别的都不管。
 - **不是截图图库。** 一张没有 Tag 和 key 的截图只是起点。
 
@@ -93,7 +94,7 @@ Localness 的核心是把三件事绑在一起：
 - 🧹 **一致性检查**（Plus）：扫描项目里不同 key 下的重复原文、占位符 / 数字 / 标签与源文对不上的译文、风格问题和无人引用的 key，并在评审抽屉里逐条修复。
 - 🏷️ **发行标签（Release）**：给 key 打上类似版本号的标签（如 `v1.3`、`sprint-12`），在词条表、导出和交付 API 中按标签筛选。
 - 📦 **导出**：下载 XLSX（含一张在原截图上画出 Tag 的预览表）或 JSON（扁平结构，或按 i18n 框架分层）。
-- 🔁 **Git 同步（交接给 TMS）**：把源文推到 TMS 读取的 Git 仓库，再把译文拉回来；支持预览、三方合并和界面化的冲突处理。内置 LILT 批次布局和通用的「每种语言一个 JSON」布局，其他布局可以按 adapter 扩展（见 [`server/libs/git-sync/README.md`](server/libs/git-sync/README.md)）。
+- 🔁 **Git 同步（交接给 TMS）**：把源文推到 TMS 读取的 Git 仓库，再把译文拉回来；支持预览、三方合并和界面化的冲突处理。内置 LILT 批次布局和通用的「每种语言一个 JSON」布局（没有 TMS 时也可以直接指向应用的多语言目录），其他布局可以按 adapter 扩展（见 [`server/libs/git-sync/README.md`](server/libs/git-sync/README.md)）。
 - 👥 **团队与权限**：邀请码加入团队，owner / editor / viewer 角色，每个项目有自己的 owner。
 - 🔌 **交付 API 与 MCP**：`v1` API（`projects` / `meta` / `locales/:locale` / `bundle`，另有一组供设计工具导入画板的写接口），由个人访问 token 保护；MCP 服务让 AI 编程助手直接查询 key。
 - 🧩 **Skills**：挂载项目知识包，AI agent 通过 API / MCP 使用。

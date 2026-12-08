@@ -4,6 +4,8 @@ The step before a TMS: it collects source text from everyone who writes it (UI/d
 
 Before adding a feature, ask: does it help someone get source text in and keep it well managed, or does it help a translator translate? Translator work (workbench, review flow, TM, glossary, QA for translators) belongs to the TMS.
 
+Teams without a TMS can point Git sync's `locale-files` layout at their app's locale directory and use Localness as a lightweight TMS. That setup is supported, but it is not a reason to build translator features.
+
 Product memory: Obsidian vault `项目/Localness.md` and `项目/Localness/`. Read those before non-trivial work; write decisions back there. **Do not duplicate narrative in this file.** No secrets, `.env` values, or internal URLs in the repo or vault.
 
 ## Commands

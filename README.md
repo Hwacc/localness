@@ -43,7 +43,7 @@ flowchart LR
     end
     G[("Git repository")]
     TMS["🌐 Your TMS<br/>LILT · Crowdin · Lokalise · Phrase<br/><i>translators · review · TM</i>"]
-    DEV["💻 Developers<br/>Export · Delivery API · MCP"]
+    DEV["💻 Developers<br/>Export · Delivery API · MCP<br/>CLI · Agent Skills · VS Code"]
 
     D -->|Figma plugin · upload| T
     PM -->|import · edit| K
@@ -84,7 +84,8 @@ text value per configured locale. Everything else serves that binding:
   release labels.
 - **Hand-off** — Git sync pushes source text to the repository your TMS watches and pulls
   translations back, with preview, three-way merge, and conflict cards.
-- **For developers** — push locale files with the `localness` CLI; export to XLSX/JSON, a
+- **For developers** — push and pull locale files with the `localness` CLI, a VS Code
+  extension, Agent Skills that teach coding agents the workflow, export to XLSX/JSON, a
   token-protected delivery API, and an MCP server for AI coding agents.
 
 ### What it is not
@@ -92,6 +93,9 @@ text value per configured locale. Everything else serves that binding:
 - **Not a TMS.** No translator workbench, task assignment, review workflow, translation
   memory, or per-word billing. Those belong to your TMS; Localness integrates with it instead
   of replacing it.
+  **No TMS yet?** Point Git sync's one-file-per-locale layout straight at your app's locale
+  directory and translate in the key table (with AI pre-translation). For a small team,
+  Localness then works as a lightweight TMS on its own.
 - **Not a headless CMS.** It models pages, tags, keys, locales, and releases — nothing else.
 - **Not a screenshot gallery.** A screenshot without tags and keys is only a starting point.
 
@@ -138,8 +142,9 @@ publish it again.
   screenshots) or JSON (flat, or structured for your i18n framework).
 - 🔁 **Git Sync (TMS hand-off)** — push source text to the Git repository your TMS reads,
   and pull translations back, with preview, three-way merge, and UI-based conflict
-  resolution. Ships with a LILT batch layout and a generic "one JSON per locale" layout;
-  more layouts can be added as adapters (see
+  resolution. Ships with a LILT batch layout and a generic "one JSON per locale" layout, which
+  can also point straight at your app's locale directory when there is no TMS; more layouts
+  can be added as adapters (see
   [`server/libs/git-sync/README.md`](server/libs/git-sync/README.md)).
 - 👥 **Teams & permissions** — teams with invite codes, owner/editor/viewer roles, and
   per-project owners.
