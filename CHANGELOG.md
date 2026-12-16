@@ -8,6 +8,11 @@ here after the tag is pushed; earlier history lives in `git log`.
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-16
+
+### Git Sync
+- Support push-ignored keys and resume pulls after merge conflicts
+
 ## [0.5.7] - 2026-12-07
 
 ### Keys & Namespaces
