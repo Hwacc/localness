@@ -1,0 +1,2 @@
+ALTER TABLE "I18nKey" ADD COLUMN "git_push_ignored" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "GitSyncConflict" ADD COLUMN "auto_detected" BOOLEAN NOT NULL DEFAULT false;

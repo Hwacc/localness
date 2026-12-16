@@ -44,7 +44,7 @@ export function classifyPush(
   text: string,
   lastPushed: Map<string, string>,
   remote: Map<string, string>
-): GitSyncPushReason {
+): Exclude<GitSyncPushReason, GitSyncPushReason.IGNORED> {
   if (isUnnamedKey(key)) return GitSyncPushReason.DRAFT_KEY
   if (!text) return GitSyncPushReason.NOT_PUBLISHED
   const base = lastPushed.get(key) ?? ''
@@ -139,6 +139,7 @@ export function emptyPushCounts(): Record<GitSyncPushReason, number> {
     [GitSyncPushReason.REMOTE_CHANGED]: 0,
     [GitSyncPushReason.CONFLICT]: 0,
     [GitSyncPushReason.UNWRITABLE]: 0,
+    [GitSyncPushReason.IGNORED]: 0,
   }
 }
 

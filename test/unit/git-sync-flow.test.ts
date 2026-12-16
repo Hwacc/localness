@@ -258,6 +258,90 @@ describe('git sync flow', { timeout: 60_000 }, () => {
     expect((await localeRow(projectId, 'cta'))!.draftText).toBe('Draft WIP')
   })
 
+  it('skips an ignored key even with a selection from before it was ignored', async () => {
+    const remote = createRemote()
+    remote.commit({ [SOURCE_V1]: { changed: 'Before' } })
+    const projectId = await createProject({ remoteUrl: remote.url })
+    await seedKey({ projectId, key: 'changed', draft: 'After', published: 'After', base: 'Before' })
+    await seedKey({ projectId, key: 'other', draft: 'New', published: 'New' })
+    const where = { projectId_key: { projectId, key: 'changed' } }
+    const before = await previewPush(projectId, 'tester')
+    await prisma.i18nKey.update({ where, data: { gitPushIgnored: true } })
+
+    const applied = await applyPush({
+      projectId,
+      previewId: before.previewId,
+      selectedKeys: ['changed', 'other'],
+      triggeredBy: 'tester',
+    })
+    expect(applied).toMatchObject({
+      count: 1,
+      pushed: true,
+      skipped: [{ key: 'changed', reason: GitSyncPushReason.IGNORED }],
+    })
+    expect((await previewPush(projectId, 'tester')).candidates).toContainEqual(
+      expect.objectContaining({ key: 'changed', reason: GitSyncPushReason.CHANGED, ignored: true, eligible: false })
+    )
+
+    await prisma.i18nKey.update({ where, data: { gitPushIgnored: false } })
+    expect((await previewPush(projectId, 'tester')).candidates).toContainEqual(
+      expect.objectContaining({ key: 'changed', reason: GitSyncPushReason.CHANGED, ignored: false, eligible: true })
+    )
+  })
+
+  it('still detects Pull and Push conflicts on a Push-ignored key', async () => {
+    const remote = createRemote()
+    remote.commit({ [SOURCE_V1]: { title: 'Git' } })
+    const projectId = await createProject({ remoteUrl: remote.url })
+    await seedKey({ projectId, key: 'title', draft: 'Platform', published: 'Platform', base: 'Base' })
+    await prisma.i18nKey.update({
+      where: { projectId_key: { projectId, key: 'title' } },
+      data: { gitPushIgnored: true },
+    })
+    const push = await previewPush(projectId, 'tester')
+    expect(push.counts[GitSyncPushReason.CONFLICT]).toBe(1)
+    const pull = await previewPull(projectId, 'tester')
+    expect(pull.candidates).toMatchObject([{ key: 'title', decision: 'conflict' }])
+    expect(await openConflict(projectId, 'title')).toMatchObject({ autoDetected: false })
+  })
+
+  it('keeps auto-detected conflicts marked for follow-up and previews other changes without publishing them', async () => {
+    const remote = createRemote()
+    remote.commit({ [SOURCE_V1]: { title: 'Git', other: 'Git edit' } })
+    const projectId = await createProject({ remoteUrl: remote.url })
+    await seedKey({ projectId, key: 'title', draft: 'Platform', published: 'Platform', base: 'Base' })
+    await seedKey({ projectId, key: 'other', draft: 'Base', published: 'Base', base: 'Base' })
+
+    const auto = await previewPull(projectId, 'auto', { autoDetected: true })
+    await prisma.gitSyncPreview.update({
+      where: { id: auto.previewId },
+      data: { status: GitSyncPreviewStatus.CANCELLED },
+    })
+    await previewPull(projectId, 'tester')
+    const card = await openConflict(projectId, 'title')
+    expect(card).toMatchObject({ autoDetected: true })
+    await resolveConflict({ projectId, conflictId: card!.id, action: 'ours' })
+
+    await expect(previewPull(projectId, 'other-reviewer', { afterConflict: true }))
+      .rejects.toMatchObject({ data: { code: GitSyncErrorCode.SYNC_BUSY } })
+    const followUp = await previewPull(projectId, 'tester', { afterConflict: true })
+    expect(followUp.candidates).toMatchObject([{ key: 'other', decision: 'apply-theirs' }])
+    expect((await localeRow(projectId, 'other'))?.publishedText).toBe('Base')
+    await applyPull({
+      projectId,
+      previewId: followUp.previewId,
+      selectedFiles: [SOURCE_V1],
+      selectedKeys: ['other\0en'],
+      triggeredBy: 'tester',
+    })
+    expect((await localeRow(projectId, 'other'))?.publishedText).toBe('Git edit')
+
+    const empty = await previewPull(projectId, 'tester', { afterConflict: true })
+    expect(empty.candidates).toEqual([])
+    expect(await prisma.gitSyncPreview.findUnique({ where: { id: empty.previewId } }))
+      .toMatchObject({ status: GitSyncPreviewStatus.CANCELLED })
+  })
+
   it('proposes every key again after the binding moves to a new folder', async () => {
     const remote = createRemote()
     remote.commit({

@@ -64,7 +64,9 @@ export default defineNitroPlugin(() => {
           })
         ),
       probe: async (projectId) => {
-        const preview = await previewPull(projectId, GIT_SYNC_AUTO_ACTOR)
+        const preview = await previewPull(projectId, GIT_SYNC_AUTO_ACTOR, {
+          autoDetected: true,
+        })
         await prisma.gitSyncPreview.update({
           where: { id: preview.previewId },
           data: { status: GitSyncPreviewStatus.CANCELLED },

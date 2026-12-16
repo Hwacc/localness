@@ -24,6 +24,7 @@ export interface IGitSyncConflictRow {
   publishedText: string | null
   /** Git's text translates this older source; Use Git lands it outdated. */
   olderSourceText: string | null
+  autoDetected: boolean
 }
 
 /** One row of the Git review list, whichever mode it is showing. */
@@ -156,12 +157,14 @@ export interface PullApplyResult {
 }
 
 export interface PushCandidate {
+  keyId: number
   key: string
   baseText: string
   text: string
   theirsText: string
-  reason: string
+  reason: GitSyncPushReason
   eligible: boolean
+  ignored: boolean
 }
 
 export interface PushPreview {

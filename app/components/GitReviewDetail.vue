@@ -184,6 +184,7 @@ function confirmRename(conflict: IGitSyncConflictRow) {
         >
           {{ item.label }}
         </UBadge>
+        <slot name="actions" />
       </div>
 
       <div class="p-4 grid grid-cols-1 xl:grid-cols-2 gap-3">

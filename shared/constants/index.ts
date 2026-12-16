@@ -191,6 +191,7 @@ export enum GitSyncPushReason {
    * cannot both be strings.
    */
   UNWRITABLE = 'unwritable',
+  IGNORED = 'ignored',
 }
 
 /** A preview snapshot is only trusted for this long. */

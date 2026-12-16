@@ -7,6 +7,7 @@ import {
 } from '#shared/utils'
 import {
   GIT_SYNC_PREVIEW_TTL_MS,
+  GIT_SYNC_AUTO_ACTOR,
   GIT_SYNC_PUSH_CLONE_DEPTH,
   GitSyncAdapter,
   GitSyncConflictStatus,
@@ -25,7 +26,10 @@ import { sourceLocaleOf } from '#server/helper/i18n'
 import { projectLocales } from '#server/helper/api-delivery'
 import { dropLocalOnly } from '#server/helper/local-only'
 import type { ThreeWayDecision } from './engine/three-way'
-import type { GitSyncBulkResolveResult } from '#shared/types/GitSync'
+import type {
+  GitSyncBulkResolveResult,
+  PushCandidate,
+} from '#shared/types/GitSync'
 import {
   classifyPull,
   classifyPush,
@@ -302,6 +306,7 @@ async function upsertConflict(
     publishedText: string | null
     /** See `GitSyncConflict.olderSourceText`. */
     olderSourceText?: string | null
+    autoDetected?: true
   },
   db: PrismaLike = prisma
 ) {
@@ -323,6 +328,7 @@ async function upsertConflict(
       theirsText: params.theirsText,
       publishedText: params.publishedText,
       olderSourceText: params.olderSourceText ?? null,
+      autoDetected: params.autoDetected,
       status: 'open',
       mergedText: null,
     },
@@ -356,7 +362,7 @@ async function closeObsoleteConflicts(
   if (!ids.length) return
   await prisma.gitSyncConflict.updateMany({
     where: { id: { in: ids }, status: GitSyncConflictStatus.OPEN },
-    data: { status: GitSyncConflictStatus.OBSOLETE },
+    data: { status: GitSyncConflictStatus.OBSOLETE, autoDetected: false },
   })
 }
 
@@ -414,7 +420,7 @@ export async function listOpenConflicts(projectId: number) {
   if (!stale.size) return open
   await prisma.gitSyncConflict.updateMany({
     where: { id: { in: [...stale] }, status: GitSyncConflictStatus.OPEN },
-    data: { status: GitSyncConflictStatus.OBSOLETE },
+    data: { status: GitSyncConflictStatus.OBSOLETE, autoDetected: false },
   })
   return open.filter((c) => !stale.has(c.id))
 }
@@ -547,7 +553,8 @@ export type PullPreview = {
  */
 export async function previewPull(
   projectId: number,
-  createdBy: string
+  createdBy: string,
+  { autoDetected = false, afterConflict = false } = {}
 ): Promise<PullPreview> {
   const { binding, layout, remoteUrl, share } = await requireBinding(projectId)
   await assertNoSyncRunning(projectId)
@@ -574,22 +581,45 @@ export async function previewPull(
       )
       const counts = countDecisions(candidates)
       const expiresAt = new Date(Date.now() + GIT_SYNC_PREVIEW_TTL_MS)
+      const emptyFollowUp = afterConflict && !candidates.length
       // Again after the clone: an apply that started meanwhile is landing the
       // preview this would cancel.
       await assertNoSyncRunning(projectId)
-      await prisma.gitSyncPreview.updateMany({
-        where: {
-          projectId,
-          kind: GitSyncPreviewKind.PULL,
-          status: GitSyncPreviewStatus.PENDING,
-        },
-        data: { status: GitSyncPreviewStatus.CANCELLED },
-      })
+      const pendingPull = {
+        projectId,
+        kind: GitSyncPreviewKind.PULL,
+        status: GitSyncPreviewStatus.PENDING,
+      }
+      if (!emptyFollowUp) {
+        if (afterConflict) {
+          const otherReview = await prisma.gitSyncPreview.findFirst({
+            where: {
+              ...pendingPull,
+              expiresAt: { gt: new Date() },
+              createdBy: { notIn: [createdBy, GIT_SYNC_AUTO_ACTOR] },
+            },
+            select: { createdBy: true },
+          })
+          if (otherReview) {
+            throw gitSyncError(
+              409,
+              GitSyncErrorCode.SYNC_BUSY,
+              `${otherReview.createdBy || 'Someone'} is reviewing a pull preview`
+            )
+          }
+        }
+        await prisma.gitSyncPreview.updateMany({
+          where: pendingPull,
+          data: { status: GitSyncPreviewStatus.CANCELLED },
+        })
+      }
       const preview = await prisma.gitSyncPreview.create({
         data: {
           projectId,
           kind: GitSyncPreviewKind.PULL,
-          status: GitSyncPreviewStatus.PENDING,
+          status: emptyFollowUp
+            ? GitSyncPreviewStatus.CANCELLED
+            : GitSyncPreviewStatus.PENDING,
           commitSha,
           createdBy,
           expiresAt,
@@ -614,6 +644,7 @@ export async function previewPull(
           theirsText: c.theirsText,
           publishedText: c.publishedText,
           olderSourceText: c.staleSource ? c.writtenAgainst : null,
+          autoDetected: autoDetected ? true : undefined,
         })
       }
       await closeObsoleteConflicts(projectId, examined, conflicting)
@@ -1045,15 +1076,6 @@ async function applyPullUnderLease(params: ApplyPullParams) {
   }
 }
 
-export type PushCandidate = {
-  key: string
-  baseText: string
-  text: string
-  theirsText: string
-  reason: GitSyncPushReason
-  eligible: boolean
-}
-
 export type PushApplyResult = {
   filename: string
   count: number
@@ -1137,18 +1159,22 @@ export async function previewPush(
         const theirsText = remote.get(key.key) ?? ''
         const reason = classifyPush(key.key, text, lastPushed, remote)
         candidates.push({
+          keyId: key.id,
           key: key.key,
           baseText,
           text,
           theirsText,
           reason,
-          eligible: isPushEligible(reason),
+          eligible: !key.gitPushIgnored && isPushEligible(reason),
+          ignored: key.gitPushIgnored,
         })
       }
       const unwritable = await layout.unwritableKeys(
         ctx,
         sourceLocal,
-        candidates.filter((c) => isPushSelectable(c.reason)).map((c) => c.key)
+        candidates
+          .filter((c) => !c.ignored && isPushSelectable(c.reason))
+          .map((c) => c.key)
       )
       for (const c of candidates) {
         if (!unwritable.has(c.key)) continue
@@ -1157,7 +1183,13 @@ export async function previewPush(
       }
       candidates.sort((a, b) => a.key.localeCompare(b.key))
       const counts = emptyPushCounts()
-      for (const c of candidates) counts[c.reason] += 1
+      for (const c of candidates) {
+        const reason =
+          c.ignored && c.reason !== GitSyncPushReason.CONFLICT
+            ? GitSyncPushReason.IGNORED
+            : c.reason
+        counts[reason] += 1
+      }
       const conflictKeys = candidates
         .filter((c) => c.reason === GitSyncPushReason.CONFLICT)
         .map((c) => c.key)
@@ -1354,6 +1386,12 @@ async function applyPushUnderLease(params: ApplyPushParams) {
         const text = row.locales[0]?.publishedText?.trim() ?? ''
         const reason = classifyPush(row.key, text, lastPushed, remote)
         const picked = selected.has(row.key)
+        if (row.gitPushIgnored && reason !== GitSyncPushReason.CONFLICT) {
+          if (picked) {
+            skipped.push({ key: row.key, reason: GitSyncPushReason.IGNORED })
+          }
+          continue
+        }
         switch (reason) {
           case GitSyncPushReason.NEW_KEY:
           case GitSyncPushReason.CHANGED:
@@ -1777,7 +1815,7 @@ export async function resolveConflict(params: {
     // instead of a second write.
     const claimed = await tx.gitSyncConflict.updateMany({
       where: { id: conflict.id, status: GitSyncConflictStatus.OPEN },
-      data: { status: params.action },
+      data: { status: params.action, autoDetected: false },
     })
     if (!claimed.count) {
       throw gitSyncError(

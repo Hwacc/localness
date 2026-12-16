@@ -545,6 +545,7 @@ model GitSyncConflict {
   /// (paired by LILT batch id): the sentence it was written against. Use Git
   /// records its fingerprint so the translation lands outdated. Null otherwise.
   olderSourceText String? @map("older_source_text")
+  autoDetected  Boolean  @default(false) @map("auto_detected")
   status        String   @default("open")
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
@@ -665,6 +666,7 @@ model I18nKey {
   /// False keeps the key out of Git sync in both directions. Separate from
   /// `publishedText`, which decides whether the key is served at all.
   gitSyncEnabled Boolean          @default(true) @map("git_sync_enabled")
+  gitPushIgnored Boolean          @default(false) @map("git_push_ignored")
   project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   locales        LocaleValue[]
   tags           Tag[]

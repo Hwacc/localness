@@ -15,6 +15,7 @@ import {
 } from '#shared/constants'
 import { validID } from '#shared/utils'
 import { isHttpsRemoteUrl, normalizeGitHttpsRemote } from '#shared/schemas'
+import type { ID } from '#shared/types'
 import type {
   GitSyncBindingPublic,
   GitSyncBulkResolveResult,
@@ -47,6 +48,7 @@ const { curProject } = storeToRefs(projectStore)
 const loading = ref(false)
 const saving = ref(false)
 const resolvingId = ref<number | null>(null)
+const changingPushIgnore = ref(false)
 const showSettings = ref(false)
 
 const status = ref<GitSyncStatus | null>(null)
@@ -168,7 +170,13 @@ const pullCanConfirm = computed(() => {
 })
 
 const pushCanConfirm = computed(() => {
-  if (!pushPreview.value || !pushKeySel.value.length) return false
+  if (
+    changingPushIgnore.value ||
+    !pushPreview.value ||
+    !pushKeySel.value.length
+  ) {
+    return false
+  }
   return (pushPreview.value.counts.conflict ?? 0) === 0
 })
 
@@ -233,7 +241,9 @@ function formatTime(value: string | null | undefined) {
 }
 
 async function loadAll() {
-  if (!validID(projectId.value)) {
+  const startedIn = projectId.value
+  if (!validID(startedIn)) {
+    loading.value = false
     status.value = null
     conflicts.value = []
     return
@@ -241,20 +251,19 @@ async function loadAll() {
   loading.value = true
   try {
     const next = await useApi<GitSyncStatus>(
-      `/api/projects/${projectId.value}/git-sync`
+      `/api/projects/${startedIn}/git-sync`
     )
+    if (!alive || projectId.value !== startedIn) return
     status.value = next
     applyBindingToForm(next.binding)
-    if (next.configured) {
-      conflicts.value =
-        (await useApi<IGitSyncConflictRow[]>(
-          `/api/projects/${projectId.value}/git-sync/conflicts`
-        )) ?? []
-    } else {
-      conflicts.value = []
-    }
+    const cards = next.configured
+      ? await useApi<IGitSyncConflictRow[]>(
+          `/api/projects/${startedIn}/git-sync/conflicts`
+        )
+      : []
+    if (alive && projectId.value === startedIn) conflicts.value = cards ?? []
   } finally {
-    loading.value = false
+    if (alive && projectId.value === startedIn) loading.value = false
   }
 }
 
@@ -464,15 +473,16 @@ function isPullBulkSelectable(c: PullCandidate) {
 
 function isPushRowSelectable(c: PushCandidate) {
   return (
-    c.eligible ||
-    c.reason === GitSyncPushReason.REMOTE_CHANGED ||
-    c.reason === GitSyncPushReason.UNCHANGED
+    !c.ignored &&
+    (c.eligible ||
+      c.reason === GitSyncPushReason.REMOTE_CHANGED ||
+      c.reason === GitSyncPushReason.UNCHANGED)
   )
 }
 
 /** Bulk select skips "Git is ahead" rows; those need a deliberate check. */
 function isPushBulkSelectable(c: PushCandidate) {
-  return c.eligible || c.reason === GitSyncPushReason.UNCHANGED
+  return !c.ignored && (c.eligible || c.reason === GitSyncPushReason.UNCHANGED)
 }
 
 /** Files that still hold a row needing a decision. */
@@ -525,17 +535,18 @@ const pushTableRows = computed(() => {
   const q = pushQuery.value.trim().toLowerCase()
   const reason = pushReasonFilter.value
   return (pushPreview.value?.candidates ?? []).filter((c) => {
-    // Conflicts live in their own tab.
-    if (c.reason === GitSyncPushReason.CONFLICT) return false
-    // Default view is the proposal plus rows that still need a decision.
-    // Filtered-out reasons are only reachable by picking that reason.
-    if (reason !== 'all') {
-      if (c.reason !== reason) return false
-    } else if (
-      !c.eligible &&
-      c.reason !== GitSyncPushReason.REMOTE_CHANGED
-    ) {
-      return false
+    if (reason === GitSyncPushReason.IGNORED) {
+      if (!c.ignored) return false
+    } else {
+      if (c.ignored || c.reason === GitSyncPushReason.CONFLICT) return false
+      if (reason !== 'all' && c.reason !== reason) return false
+      if (
+        reason === 'all' &&
+        !c.eligible &&
+        c.reason !== GitSyncPushReason.REMOTE_CHANGED
+      ) {
+        return false
+      }
     }
     if (!q) return true
     return (
@@ -563,6 +574,7 @@ const pushReasonItems = [
   { label: 'Auto draft key', value: GitSyncPushReason.DRAFT_KEY },
   { label: 'Cannot be written', value: GitSyncPushReason.UNWRITABLE },
   { label: 'Git is ahead', value: GitSyncPushReason.REMOTE_CHANGED },
+  { label: 'Ignored', value: GitSyncPushReason.IGNORED },
 ]
 
 const pushReasonLabel: Record<string, string> = {
@@ -849,9 +861,10 @@ const reviewItems = computed<IGitReviewItem[]>(() => {
         key: c.key,
         locale: pushPreview.value?.sourceLocale ?? null,
         text: c.text,
-        label:
-          pushReasonItems.find((item) => item.value === c.reason)?.label ??
-          c.reason,
+        label: c.ignored
+          ? 'Ignored'
+          : pushReasonItems.find((item) => item.value === c.reason)?.label ??
+            c.reason,
         color: pushReasonColor(c.reason),
         selectable: isPushRowSelectable(c),
         conflict: false,
@@ -877,6 +890,11 @@ const activeConflict = computed(() => {
   const item = activeItem.value
   if (!item?.conflict) return null
   return conflicts.value.find((c) => `c:${c.id}` === item.id) ?? null
+})
+
+const activePushCandidate = computed(() => {
+  if (reviewMode.value !== 'push' || showingConflicts.value) return undefined
+  return pushPreview.value?.candidates.find((c) => c.key === activeItem.value?.id)
 })
 
 const activeSections = computed<IGitReviewSection[]>(() => {
@@ -924,9 +942,7 @@ const activeSections = computed<IGitReviewSection[]>(() => {
       return sections
     }
     case 'push': {
-      const c = pushPreview.value?.candidates.find(
-        (row) => row.key === item.id
-      )
+      const c = activePushCandidate.value
       if (!c) return []
       const sections: IGitReviewSection[] = [
         {
@@ -1278,7 +1294,7 @@ function adoptTasks() {
   }
 }
 
-async function startPull() {
+async function startPull({ afterConflict = false } = {}) {
   if (!validID(projectId.value) || syncBusy.value) return
   const { id } = taskStore.run<PullPreview | undefined>(
     {
@@ -1293,10 +1309,16 @@ async function startPull() {
     () =>
       useApi<PullPreview>(
         `/api/projects/${projectId.value}/git-sync/pull/preview`,
-        { method: 'POST' }
+        { method: 'POST', body: { afterConflict } }
       )
   )
-  await settlePreview<PullPreview>(id, openPullPreview)
+  await settlePreview<PullPreview>(id, async (preview) => {
+    if (afterConflict && !preview.candidates.length) {
+      toast.add({ title: 'No remaining changes to pull', color: 'neutral' })
+      return
+    }
+    await openPullPreview(preview)
+  })
 }
 
 async function openPullPreview(preview: PullPreview) {
@@ -1430,6 +1452,47 @@ async function openPushPreview(preview: PushPreview) {
   reviewTab.value = conflicts.value.length ? 'conflicts' : 'changes'
 }
 
+async function togglePushIgnore(candidate: PushCandidate) {
+  const startedIn = projectId.value
+  const previewId = pushPreview.value?.previewId
+  if (
+    !validID(startedIn) ||
+    !previewId ||
+    syncBusy.value ||
+    changingPushIgnore.value
+  ) return
+  changingPushIgnore.value = true
+  const ignored = !candidate.ignored
+  try {
+    await useApi(`/api/projects/${startedIn}/git-sync/push/ignore`, {
+      method: 'PUT',
+      body: { keyId: candidate.keyId, ignored },
+    })
+    if (
+      !alive ||
+      projectId.value !== startedIn ||
+      pushPreview.value?.previewId !== previewId
+    ) return
+    pushPreview.value.candidates = pushPreview.value.candidates.map((c) =>
+      c.keyId === candidate.keyId
+        ? {
+            ...c,
+            ignored,
+            eligible:
+              !ignored &&
+              (c.reason === GitSyncPushReason.NEW_KEY ||
+                c.reason === GitSyncPushReason.CHANGED),
+          }
+        : c
+    )
+    pushKeySel.value = pushKeySel.value.filter((key) => key !== candidate.key)
+  } catch (error) {
+    if (alive && projectId.value === startedIn) await recoverFromSyncError(error)
+  } finally {
+    changingPushIgnore.value = false
+  }
+}
+
 function requestPush() {
   const forced = (pushPreview.value?.candidates ?? []).filter(
     (c) =>
@@ -1455,7 +1518,7 @@ function requestPush() {
 }
 
 async function confirmPush() {
-  if (!validID(projectId.value) || !pushPreview.value) return
+  if (!validID(projectId.value) || !pushCanConfirm.value || !pushPreview.value) return
   try {
     const { promise } = taskStore.run(
       {
@@ -1676,16 +1739,21 @@ async function resolve(
   text?: string,
   newKey?: string
 ) {
-  if (!validID(projectId.value)) return
+  const startedIn = projectId.value
+  if (!validID(startedIn) || resolvingId.value !== null || bulkResolving.value) {
+    return
+  }
+  const heldPull = pullPreview.value
   resolvingId.value = conflict.id
   try {
     await useApi(
-      `/api/projects/${projectId.value}/git-sync/conflicts/${conflict.id}/resolve`,
+      `/api/projects/${startedIn}/git-sync/conflicts/${conflict.id}/resolve`,
       {
         method: 'POST',
         body: { action, text, newKey },
       }
     )
+    if (!alive || projectId.value !== startedIn) return
     if (action === GitSyncConflictStatus.RENAMED) {
       // The key set changed under the preview, so it now describes a project
       // that no longer exists — patching one candidate would not fix that.
@@ -1695,10 +1763,13 @@ async function resolve(
       markPushCandidateResolved(conflict.key, conflict.locale, chosen)
       markPullCandidateResolved(conflict.key, conflict.locale)
     }
-    await loadAll()
-    selectUnblockedPullRows([conflict.key])
+    await refreshAfterResolve(
+      startedIn,
+      [conflict],
+      action === GitSyncConflictStatus.RENAMED ? null : heldPull
+    )
   } catch (error) {
-    await recoverFromSyncError(error)
+    if (alive && projectId.value === startedIn) await recoverFromSyncError(error)
   } finally {
     resolvingId.value = null
   }
@@ -1720,6 +1791,31 @@ function selectUnblockedPullRows(keys: string[]) {
     .filter((c) => touched.has(c.key) && isPullBulkSelectable(c))
     .map(candidateId)
   if (add.length) pullKeySel.value = [...new Set([...pullKeySel.value, ...add])]
+}
+
+async function refreshAfterResolve(
+  startedIn: ID,
+  resolved: IGitSyncConflictRow[],
+  heldPull: PullPreview | null
+) {
+  await loadAll()
+  if (!alive || startedIn !== projectId.value) return
+  selectUnblockedPullRows(resolved.map((c) => c.key))
+  if (
+    !resolved.some((c) => c.autoDetected) ||
+    conflicts.value.some((c) => c.autoDetected) ||
+    pushPreview.value ||
+    !configured.value ||
+    syncBusy.value
+  ) return
+  const current = pullPreview.value ?? heldPull
+  if (
+    current &&
+    Date.parse(current.expiresAt) > Date.now() &&
+    status.value?.pendingPreviews[GitSyncPreviewKind.PULL]?.id === current.previewId
+  ) return
+  pullPreview.value = null
+  await startPull({ afterConflict: true })
 }
 
 type BulkAction =
@@ -1787,6 +1883,7 @@ function confirmBulkResolve(action: BulkAction) {
 async function bulkResolve(cards: IGitSyncConflictRow[], action: BulkAction) {
   if (!validID(projectId.value)) return
   const startedIn = projectId.value
+  const heldPull = pullPreview.value
   try {
     const { promise } = taskStore.run(
       {
@@ -1806,8 +1903,13 @@ async function bulkResolve(cards: IGitSyncConflictRow[], action: BulkAction) {
       markPushCandidateResolved(row.key, row.locale, row.text)
       markPullCandidateResolved(row.key, row.locale)
     }
-    await loadAll()
-    selectUnblockedPullRows(result.resolved.map((row) => row.key))
+    const resolvedIds = new Set(result.resolved.map((row) => row.id))
+    await refreshAfterResolve(
+      startedIn,
+      cards.filter((c) => resolvedIds.has(c.id)),
+      heldPull
+    )
+    if (!alive || startedIn !== projectId.value) return
     const notes = [
       result.stale.length
         ? `${result.stale.length} changed on the platform since the conflict opened — review them one by one.`
@@ -1917,7 +2019,7 @@ function openHistory() {
           :loading="pulling"
           :disabled="syncBusy"
           :ui="{ label: 'whitespace-nowrap' }"
-          @click="startPull"
+          @click="startPull()"
         />
         <UTooltip
           :text="
@@ -2273,7 +2375,20 @@ function openHistory() {
               :sections="activeSections"
               :resolving="resolvingId === activeConflict?.id"
               @resolve="resolve"
-            />
+            >
+              <template #actions>
+                <UButton
+                  v-if="activePushCandidate && (activePushCandidate.ignored || isPushRowSelectable(activePushCandidate))"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :loading="changingPushIgnore"
+                  :disabled="syncBusy"
+                  :label="activePushCandidate.ignored ? 'Unignore' : 'Ignore for Push'"
+                  @click="togglePushIgnore(activePushCandidate)"
+                />
+              </template>
+            </GitReviewDetail>
           </div>
           <footer
             class="shrink-0 flex flex-wrap items-center justify-end gap-x-4 gap-y-1 px-4 py-2 border-t border-default text-xs text-muted"
