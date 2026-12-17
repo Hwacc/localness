@@ -38,18 +38,18 @@ onUnmounted(() => {
         <UIcon name="i-lucide:plug-zap" class="size-6 text-muted shrink-0" />
         <div class="shrink-0 flex flex-col items-center justify-center gap-2 size-40">
           <UIcon
-            name="i-simple-icons:deepseek"
+            name="i-simple-icons:pi"
             class="size-14"
             style="color: #4d6bfe"
           />
-          <span class="text-sm font-medium">DeepSeek</span>
+          <span class="text-sm font-medium">Pi</span>
         </div>
       </div>
       <TextLineShadow class="text-3xl font-bold italic" shadow-color="#40D18F">
         Building...
       </TextLineShadow>
       <p class="text-sm text-muted">
-        Getting ready to plug in the DeepSeek Harness SDK.
+        Getting ready to plug in the Pi SDK.
       </p>
     </div>
   </div>
