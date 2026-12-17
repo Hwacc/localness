@@ -4,7 +4,7 @@ import {
   type Node as JsonNode,
   type ParseError,
 } from 'jsonc-parser'
-import { TRANSLATION_LANGUAGES } from '../constants'
+import { bcp47ToLocale, localeNameAliases } from './locale'
 import {
   LOCALE_KEY_SEPARATOR,
   emptyEntries,
@@ -340,7 +340,11 @@ export function localeLabelFromFilename(filename: string): string {
  * wrong guess costs a click; an ambiguous one (`zh` against `zh_cn` + `zh_tw`)
  * is left for them rather than picked.
  */
-export function guessLocale(label: string, projectLocales: string[]): string | null {
+export function guessLocale(
+  label: string,
+  projectLocales: string[],
+  labels?: Record<string, string>
+): string | null {
   const wanted = normalizeLocaleLabel(label)
   if (!wanted) return null
 
@@ -349,10 +353,16 @@ export function guessLocale(label: string, projectLocales: string[]): string | n
   )
   if (exact) return exact
 
-  const byName = TRANSLATION_LANGUAGES.find(
-    (language) => language.label.toLowerCase() === wanted
+  const fromTag = bcp47ToLocale(label.trim())
+  if (fromTag && projectLocales.includes(fromTag)) return fromTag
+
+  const wantedName = label.trim().toLowerCase()
+  const byName = projectLocales.find((locale) =>
+    localeNameAliases(locale, labels?.[locale]).some(
+      (name) => name.toLowerCase() === wantedName
+    )
   )
-  if (byName && projectLocales.includes(byName.value)) return byName.value
+  if (byName) return byName
 
   const base = wanted.split('_')[0]!
   const sameBase = projectLocales.filter((locale) => {

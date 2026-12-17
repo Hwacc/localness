@@ -206,6 +206,11 @@ describe('guessLocale', () => {
     expect(guessLocale('vi', LOCALES)).toBeNull()
     expect(guessLocale('', LOCALES)).toBeNull()
   })
+
+  it('maps a custom code from its BCP-47 name', () => {
+    expect(guessLocale('pt-PT', ['en', 'pt_pt'])).toBe('pt_pt')
+    expect(guessLocale('sv-SE', ['en', 'sv_se'])).toBe('sv_se')
+  })
 })
 
 describe('readXlsxSheet', () => {

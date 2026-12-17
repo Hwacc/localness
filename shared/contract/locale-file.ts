@@ -73,17 +73,30 @@ export function localeFilesScopeError(dir: string, pattern: string): string | nu
 }
 
 /**
- * `zh_cn` → `zh-CN`, `en` → `en`: the BCP 47 shape app repos name files by.
- * An explicit `localeMap` entry wins.
+ * `zh_cn` → `zh-CN`, `en` → `en`. A 4-letter script is title case (`zh_hans` →
+ * `zh-Hans`). This does not invent a region: LILT's `en` → `en-US` lives in
+ * `localeToBcp47`, because app repos name the file `en.json`.
  */
+export function localeToLanguageTag(code: string): string {
+  const [language, ...rest] = code.split('_')
+  if (!language) return code
+  if (!rest.length) return language
+  return [language, ...rest.map(languageTagSubtag)].join('-')
+}
+
+function languageTagSubtag(part: string): string {
+  if (/^[a-z]{4}$/.test(part)) return part[0]!.toUpperCase() + part.slice(1)
+  if (/^[a-z]{2}$/.test(part) || /^\d{3}$/.test(part)) return part.toUpperCase()
+  return part
+}
+
 export function localeFileName(
   locale: string,
   localeMap: Record<string, string> | null
 ): string {
   const mapped = localeMap?.[locale]
   if (mapped) return mapped
-  const [language, ...rest] = locale.split('_')
-  return [language, ...rest.map((part) => part.toUpperCase())].join('-')
+  return localeToLanguageTag(locale)
 }
 
 /** `/`-separated path of a locale's file. `dir` must pass `localeFilesScopeError`. */

@@ -8,9 +8,9 @@ import {
 import {
   DEFAULT_LOCALE_FALLBACK,
   I18nKeyStatusFilter,
-  TRANSLATION_LANGUAGES,
 } from '#shared/constants'
 import { formatI18nKeyDisplay } from '#shared/utils'
+import { localeMeta } from '#shared/utils/locale'
 import { useDebounceFn } from '@vueuse/core'
 
 /**
@@ -40,7 +40,10 @@ const sourceLocale = computed(
     projectStore.curProject?.settings?.localeFallback || DEFAULT_LOCALE_FALLBACK
 )
 const sourceItem = computed(() =>
-  TRANSLATION_LANGUAGES.find((lang) => lang.value === sourceLocale.value)
+  localeMeta(
+    sourceLocale.value,
+    projectStore.curProject?.settings?.localeLabels?.[sourceLocale.value]
+  )
 )
 
 function sourceText(row: II18nKeyRow) {

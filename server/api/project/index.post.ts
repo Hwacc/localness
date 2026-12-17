@@ -8,6 +8,10 @@ import {
 } from '#server/helper/i18n'
 import { DEFAULT_LOCALES, DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
 import {
+  normalizeLocaleList,
+  packProjectLocales,
+} from '#shared/utils/locale'
+import {
   DEFAULT_KEY_CONVENTION,
   slugKeyPrefix,
 } from '#shared/utils/key-convention'
@@ -30,11 +34,17 @@ export default defineEventHandler(async (event) => {
   }
   const { userId } = await requireTeamMembership(event, teamId)
 
-  // A new project starts on the default locale set, so that is the list the
-  // source language has to come from.
-  if (settings?.localeFallback) {
-    assertSourceLocale(settings.localeFallback, [...DEFAULT_LOCALES])
+  const normalized = settings?.locales
+    ? normalizeLocaleList(settings.locales)
+    : { ok: true as const, codes: [...DEFAULT_LOCALES] }
+  if (!normalized.ok) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: normalized.message,
+    })
   }
+  const sourceLocale = settings?.localeFallback ?? DEFAULT_LOCALE_FALLBACK
+  assertSourceLocale(sourceLocale, normalized.codes)
 
   const createdProject = await prisma.$transaction(async (tx) => {
     const created = await tx.project.create({
@@ -50,8 +60,8 @@ export default defineEventHandler(async (event) => {
         ocrLanguage: settings?.ocrLanguage ?? 'eng',
         ocrEngine: settings?.ocrEngine ?? 1,
         prompt: settings?.prompt ?? '',
-        locales: [...DEFAULT_LOCALES],
-        localeFallback: settings?.localeFallback ?? DEFAULT_LOCALE_FALLBACK,
+        locales: packProjectLocales(normalized.codes, settings?.localeLabels),
+        localeFallback: sourceLocale,
         // The slug is only a starting point. `Project.name` is free text that
         // need not be latin, and the value is stored as a snapshot, so renaming
         // the project later does not move the keys it already produced. An

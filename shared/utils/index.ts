@@ -1,9 +1,10 @@
 import type { ID } from '../types'
 import clsx from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { DEFAULT_LOCALES } from '../constants'
 import { fileBaseName, fileExtension } from './file'
 import { zID } from '../schemas'
+
+export { parseLocales, parseLocaleLabels } from './locale'
 
 export function cn(...args: any[]) {
   return twMerge(clsx(...args))
@@ -17,25 +18,6 @@ export async function sleep(ms: number) {
 
 export function validID(id: ID | null | undefined): id is ID {
   return zID.safeParse(id).success
-}
-
-/**
- * The project's locale list, as stored in `ProjectSettings.locales`. Anything
- * unreadable falls back to the default set, which is what a project starts on.
- */
-export function parseLocales(raw: unknown): string[] {
-  if (Array.isArray(raw) && raw.every((v) => typeof v === 'string')) {
-    return raw as string[]
-  }
-  if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) return parsed
-    } catch {
-      return [...DEFAULT_LOCALES]
-    }
-  }
-  return [...DEFAULT_LOCALES]
 }
 
 export const timestampFilename = (file: File) => {

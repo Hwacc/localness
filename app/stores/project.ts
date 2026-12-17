@@ -270,16 +270,29 @@ export const useProjectStore = defineStore('project', () => {
       name: string
       description: string
       updatedAt: Date
+      settings?: IProjectSetting
     }>(`/api/project/${pid}`, {
       method: 'POST',
       body: project,
     })
     if (updatedProject) {
+      const locales = updatedProject.settings?.locales
+      const localeLabels = updatedProject.settings?.localeLabels
+      const apply = (target: IProject) => {
+        const next = merge(target, updatedProject)
+        if (next.settings && locales) {
+          // lodash merge keeps leftover array entries, which would resurrect
+          // a language the save just removed.
+          next.settings.locales = [...locales]
+          next.settings.localeLabels = { ...(localeLabels ?? {}) }
+        }
+        return next
+      }
       if (updatedProject.id === curProject.value.id) {
-        curProject.value = merge(curProject.value, updatedProject)
+        curProject.value = apply(curProject.value)
       }
       projects.value = projects.value.map((p) =>
-        p.id === updatedProject.id ? merge(p, updatedProject) : p
+        p.id === updatedProject.id ? apply(p) : p
       )
       toast.add({
         title: 'Success',

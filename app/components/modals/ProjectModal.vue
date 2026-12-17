@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '@nuxt/ui'
 import { AlertModal } from '#components'
+import { DEFAULT_LOCALE_FALLBACK, DEFAULT_LOCALES } from '#shared/constants'
+import { parseLocales, parseLocaleLabels } from '#shared/utils'
 import {
-  DEFAULT_LOCALE_FALLBACK,
-  TRANSLATION_LANGUAGES,
-} from '#shared/constants'
-import { parseLocales } from '#shared/utils'
+  localeCodeError,
+  localeMeta,
+  normalizeLocaleList,
+} from '#shared/utils/locale'
 import {
   DEFAULT_KEY_CONVENTION,
   KEY_STYLES,
@@ -81,6 +83,11 @@ const state = reactive({
     ) as Record<string, RuleSeverity>,
     aiTranslate: project.settings?.aiTranslate ?? false,
     aiDailyLimit: project.settings?.aiDailyLimit ?? null,
+    locales: [...parseLocales(project.settings?.locales)],
+    localeLabels: {
+      ...parseLocaleLabels(project.settings?.locales),
+      ...(project.settings?.localeLabels ?? {}),
+    },
   },
 })
 
@@ -103,12 +110,51 @@ const prefixPlaceholder = computed(() =>
  * one of them — the server rejects anything else.
  */
 const localeItems = computed(() =>
-  parseLocales(project.settings?.locales).map((code) => ({
-    label:
-      TRANSLATION_LANGUAGES.find((lang) => lang.value === code)?.label ?? code,
+  state.settings.locales.map((code) => ({
+    label: localeMeta(code, state.settings.localeLabels[code]).label,
     value: code,
   })),
 )
+
+const catalogCodes = DEFAULT_LOCALES as readonly string[]
+const newLocaleCode = ref('')
+const localeCodeMessage = ref('')
+
+const languageRows = computed(() => {
+  const extras = state.settings.locales.filter(
+    (code) => !catalogCodes.includes(code)
+  )
+  return [...catalogCodes, ...extras].map((code) => {
+    const derived = localeMeta(code)
+    return {
+      code,
+      checked: state.settings.locales.includes(code),
+      derivedLabel: derived.label,
+      isSource: code === state.settings.localeFallback,
+    }
+  })
+})
+
+function toggleLocale(code: string, on: boolean) {
+  if (!on && code === state.settings.localeFallback) return
+  if (on) {
+    if (!state.settings.locales.includes(code)) state.settings.locales.push(code)
+    return
+  }
+  state.settings.locales = state.settings.locales.filter((item) => item !== code)
+  delete state.settings.localeLabels[code]
+}
+
+function addLocale() {
+  const code = newLocaleCode.value.trim().toLowerCase()
+  const error = localeCodeError(code)
+  localeCodeMessage.value = error ?? ''
+  if (error) return
+  if (!state.settings.locales.includes(code)) state.settings.locales.push(code)
+  newLocaleCode.value = ''
+}
+
+const toast = useToast()
 
 /*
  * Releases are project config, so the same gate as the rest of Project Settings:
@@ -278,6 +324,12 @@ const tabsItems = computed(() => [
     slot: 'settings',
     value: 'settings',
   },
+  {
+    label: 'Languages',
+    icon: 'i-lucide:languages',
+    slot: 'languages',
+    value: 'languages',
+  },
   // Creating a project stores no Consistency settings, so edit only.
   ...(mode === 'edit'
     ? [
@@ -337,6 +389,34 @@ const emit = defineEmits<{
   ]
 }>()
 
+function removalMessage(rows: { locale: string; count: number }[]) {
+  const lines = rows
+    .map(
+      (row) =>
+        `${row.locale} (${row.count} ${row.count === 1 ? 'entry' : 'entries'})`
+    )
+    .join(', ')
+  return `These languages still have text: ${lines}. Removing them hides that text in this project. It is not deleted, and adding the language back shows it again.`
+}
+
+function emitSave(acknowledgeLocaleRemoval: boolean) {
+  emit(
+    'save',
+    {
+      name: state.name,
+      description: state.description,
+      teamId: state.teamId,
+      settings: {
+        ...state.settings,
+        ...(acknowledgeLocaleRemoval
+          ? { acknowledgeLocaleRemoval: true }
+          : {}),
+      },
+    },
+    { close: () => emit('close', true) }
+  )
+}
+
 async function onProjectDeleted() {
   // The refresh drops the missing project and repicks a fallback.
   await projectStore.getProjects()
@@ -347,13 +427,51 @@ async function onSubmit(_: FormSubmitEvent<ZProject>) {
   if (mode === 'create' && !state.teamId) {
     return
   }
-  emit(
-    'save',
-    state as Pick<IProject, 'name' | 'description' | 'settings' | 'teamId'>,
-    {
-      close: () => emit('close', true),
-    },
-  )
+  const normalized = normalizeLocaleList(state.settings.locales)
+  if (!normalized.ok) {
+    localeCodeMessage.value = normalized.message
+    // The message is rendered on Languages, so a failure from another tab has to land there.
+    activeTab.value = 'languages'
+    toast.add({
+      title: normalized.message,
+      color: 'error',
+      icon: 'i-lucide:circle-alert',
+    })
+    return
+  }
+  state.settings.locales = normalized.codes
+  if (!normalized.codes.includes(state.settings.localeFallback)) {
+    activeTab.value = 'languages'
+    toast.add({
+      title: 'Source language has to be one of the selected languages',
+      color: 'error',
+      icon: 'i-lucide:circle-alert',
+    })
+    return
+  }
+  const previous = parseLocales(project.settings?.locales)
+  const removed = previous.filter((code) => !normalized.codes.includes(code))
+  if (mode === 'edit' && removed.length && validID(project.id)) {
+    const usage = await useApi<{ locales: { locale: string; count: number }[] }>(
+      `/api/projects/${project.id}/locale-text-counts`,
+      { query: { locales: removed.join(',') } }
+    )
+    const affected = (usage?.locales ?? []).filter((row) => row.count > 0)
+    if (affected.length) {
+      confirmModal.open({
+        mode: 'warning',
+        title: 'Remove languages',
+        message: removalMessage(affected),
+        okText: 'Remove',
+        onOk: (_mode, { close }) => {
+          close()
+          emitSave(true)
+        },
+      })
+      return
+    }
+  }
+  emitSave(false)
 }
 </script>
 
@@ -423,20 +541,6 @@ async function onSubmit(_: FormSubmitEvent<ZProject>) {
                 </UFormField>
               </template>
               <h3 class="text-xs font-medium text-muted uppercase">
-                Languages
-              </h3>
-              <UFormField
-                label="Source language"
-                name="settings.localeFallback"
-                description="Each key keeps its original text in this language; Git pushes and exports read that copy."
-              >
-                <USelect
-                  v-model="state.settings.localeFallback"
-                  :items="localeItems"
-                  class="w-full"
-                />
-              </UFormField>
-              <h3 class="text-xs font-medium text-muted uppercase">
                 AI key naming
               </h3>
               <div class="flex items-center gap-4">
@@ -502,6 +606,71 @@ async function onSubmit(_: FormSubmitEvent<ZProject>) {
                 icon="i-lucide:info"
                 description="Used when the AI names a key. A new key must start with the prefix (when set) and use only letters, digits, '.', '_' and '-'. Separator, style and max depth are suggestions: a key that differs is flagged, never refused."
               />
+            </div>
+          </template>
+          <template #languages>
+            <div class="flex flex-col gap-2.5">
+              <UFormField
+                label="Source language"
+                name="settings.localeFallback"
+                description="Each key keeps its original text in this language; Git pushes and exports read that copy. Change it before removing that language."
+              >
+                <USelect
+                  v-model="state.settings.localeFallback"
+                  :items="localeItems"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Languages"
+                name="settings.locales"
+                description="Checked languages show up in this project. Add a code when it is not listed. Names are filled in automatically; type one to replace it."
+              >
+                <div class="flex flex-col gap-2">
+                  <div
+                    v-for="item in languageRows"
+                    :key="item.code"
+                    class="flex items-center gap-2"
+                  >
+                    <UCheckbox
+                      :model-value="item.checked"
+                      :disabled="item.isSource"
+                      class="shrink-0"
+                      @update:model-value="toggleLocale(item.code, $event === true)"
+                    />
+                    <LocaleBadge :locale="item.code" class="shrink-0" />
+                    <UInput
+                      :model-value="state.settings.localeLabels[item.code] ?? ''"
+                      :placeholder="item.derivedLabel"
+                      :disabled="!item.checked"
+                      maxlength="80"
+                      class="flex-1"
+                      @update:model-value="
+                        state.settings.localeLabels[item.code] = String($event)
+                      "
+                    />
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <UInput
+                      v-model="newLocaleCode"
+                      placeholder="pt_pt"
+                      class="flex-1 font-mono"
+                      @keydown.enter.prevent="addLocale"
+                    />
+                    <UButton
+                      type="button"
+                      color="neutral"
+                      variant="soft"
+                      @click="addLocale"
+                    >
+                      Add
+                    </UButton>
+                  </div>
+                  <p v-if="localeCodeMessage" class="text-xs text-error">
+                    {{ localeCodeMessage }}
+                  </p>
+                </div>
+              </UFormField>
             </div>
           </template>
           <template #consistency>

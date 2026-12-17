@@ -3,6 +3,7 @@ import { numericID } from '#server/helper/id'
 import { readZodBody } from '#server/helper/validate'
 import { requireProjectOwner } from '#server/helper/access'
 import { PROJECT_SETTINGS_OMIT } from '#server/helper/i18n'
+import { presentSettings } from '#shared/utils/locale'
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
@@ -34,5 +35,5 @@ export default defineEventHandler(async (event) => {
     },
     omit: PROJECT_SETTINGS_OMIT,
   })
-  return updatedSetting
+  return presentSettings(updatedSetting)
 })

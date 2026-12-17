@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { HistoryModal } from '#components'
-import { TRANSLATION_LANGUAGES } from '#shared/constants'
 import {
   isUnnamedKey,
   formatI18nKeyDisplay,
@@ -11,6 +10,7 @@ import {
   localeDraftWrite,
   resolveEditedKey,
 } from '#shared/utils'
+import { localeMeta as describeLocale } from '#shared/utils/locale'
 import {
   localeCoverageState,
   type LocaleCoverageState,
@@ -212,8 +212,13 @@ const isPlaceholderKey = computed(() =>
   props.row ? isUnnamedKey(props.row.key) : false,
 )
 
+const projectStore = useProjectStore()
+
 function localeMeta(code: string) {
-  return TRANSLATION_LANGUAGES.find((lang) => lang.value === code)
+  return describeLocale(
+    code,
+    projectStore.curProject?.settings?.localeLabels?.[code]
+  )
 }
 
 function stateOf(code: string): LocaleCoverageState {

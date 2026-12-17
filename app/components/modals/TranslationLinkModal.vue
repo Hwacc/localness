@@ -4,9 +4,9 @@ import type { DropdownMenuItem, TableColumn, TableRow } from '@nuxt/ui'
 import { omit } from 'lodash-es'
 import {
   DEFAULT_LOCALE_FALLBACK,
-  TRANSLATION_LANGUAGES,
 } from '#shared/constants'
-import { formatI18nKeyDisplay } from '#shared/utils'
+import { formatI18nKeyDisplay, parseLocales } from '#shared/utils'
+import { localeMeta } from '#shared/utils/locale'
 
 const emit = defineEmits<{
   save: [ITranslation | null, { close: () => void }]
@@ -31,13 +31,16 @@ const sourceLocale = computed(
 
 /** The source language leads: it carries the key's original text. */
 const languageOrder = computed(() => {
-  const source = TRANSLATION_LANGUAGES.filter(
-    (lang) => lang.value === sourceLocale.value
+  const settings = curProject.value.settings
+  const codes = parseLocales(settings?.locales)
+  const ordered = [
+    ...codes.filter((code) => code === sourceLocale.value),
+    ...codes.filter((code) => code !== sourceLocale.value),
+  ]
+  if (!ordered.includes(sourceLocale.value)) ordered.unshift(sourceLocale.value)
+  return ordered.map((code) =>
+    localeMeta(code, settings?.localeLabels?.[code])
   )
-  const others = TRANSLATION_LANGUAGES.filter(
-    (lang) => lang.value !== sourceLocale.value
-  )
-  return [...source, ...others]
 })
 
 function rowToTranslation(row: II18nKeyRow): ITranslation {
@@ -151,7 +154,10 @@ const columnsDropdownItems = computed<DropdownMenuItem[]>(() => {
   return allColumns
     .filter((col) => col.getCanHide())
     .map((col) => {
-      const trans = TRANSLATION_LANGUAGES.find((lang) => lang.value === col.id)
+      const trans = localeMeta(
+        col.id,
+        curProject.value.settings?.localeLabels?.[col.id]
+      )
       return {
         type: 'checkbox',
         label: trans?.short || col.id,

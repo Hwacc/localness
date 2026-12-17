@@ -1,6 +1,7 @@
 import { omit } from 'lodash-es'
 import prisma from '#server/libs/prisma'
 import { hasPublishedLocale, isI18nKeyDraft, isUnnamedKey } from '#shared/utils'
+import { presentSettings } from '#shared/utils/locale'
 import { DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
 import { dropLocalOnly } from '#server/helper/local-only'
 import { isProjectSteward } from '#server/helper/project-owner'
@@ -263,9 +264,12 @@ export function shapeProject<
       releaseIds: (releases ?? []).map((row) => row.releaseId),
     }
   })
+  const rawSettings = (project as { settings?: { locales?: unknown } | null })
+    .settings
   return {
     ...project,
     ...(pages ? { pages } : {}),
+    ...(rawSettings ? { settings: presentSettings(rawSettings) } : {}),
     users,
     owners,
     isSteward:

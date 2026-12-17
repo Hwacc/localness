@@ -14,6 +14,7 @@ import {
   GitSyncPushReason,
 } from '#shared/constants'
 import { validID } from '#shared/utils'
+import { localeMeta } from '#shared/utils/locale'
 import { isHttpsRemoteUrl, normalizeGitHttpsRemote } from '#shared/schemas'
 import type { ID } from '#shared/types'
 import type {
@@ -816,7 +817,12 @@ const conflictFilterItems = computed(() => {
   const locales = [...new Set(conflicts.value.map((c) => c.locale))].sort()
   return [
     ...items,
-    ...locales.map((locale) => ({ label: locale, value: locale, locale })),
+    ...locales.map((locale) => ({
+      label: localeMeta(locale, curProject.value.settings?.localeLabels?.[locale])
+        .label,
+      value: locale,
+      locale,
+    })),
   ]
 })
 

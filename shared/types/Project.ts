@@ -16,6 +16,8 @@ export interface IProjectSetting {
   ocrEngine: number
   prompt?: string | null
   locales?: string[]
+  localeLabels?: Record<string, string>
+  acknowledgeLocaleRemoval?: boolean
   localeFallback?: string
   /** Key naming convention. Every settings row has one; the DB holds defaults. */
   keyPrefix: string
@@ -70,6 +72,7 @@ export type ProjectSettingsTab =
   | 'basic'
   | 'prompt'
   | 'settings'
+  | 'languages'
   | 'consistency'
   | 'releases'
   | 'namespaces'

@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { TRANSLATION_LANGUAGES } from '#shared/constants'
+import { localeFlagIcon } from '#shared/utils/locale'
 
 const props = defineProps<{ locale: string }>()
 
-const icon = computed(
-  () => TRANSLATION_LANGUAGES.find((lang) => lang.value === props.locale)?.icon,
-)
+const icon = computed(() => localeFlagIcon(props.locale))
 </script>
 
 <template>

@@ -1,4 +1,4 @@
-import { LILT_DEFAULT_LOCALE_MAP } from '#shared/constants'
+import { bcp47ToLocale, localeToBcp47 } from '#shared/utils/locale'
 
 /**
  * Project locale codes (`en`, `zh_cn`) against LILT's file-name locales
@@ -17,7 +17,7 @@ export function localeToRemote(
 ): string {
   const mapped = override?.[local]
   if (mapped) return mapped
-  return LILT_DEFAULT_LOCALE_MAP[local] ?? local
+  return localeToBcp47(local)
 }
 
 export function remoteToLocale(
@@ -31,8 +31,5 @@ export function remoteToLocale(
   }
   const aliased = inboundAliases[remote] ?? inboundAliases[remote.toLowerCase()]
   if (aliased) return aliased
-  const hit = Object.entries(LILT_DEFAULT_LOCALE_MAP).find(
-    ([, bcp]) => bcp.toLowerCase() === remote.toLowerCase()
-  )
-  return hit?.[0] ?? null
+  return bcp47ToLocale(remote)
 }

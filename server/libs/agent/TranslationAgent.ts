@@ -2,6 +2,7 @@ import type { ChatCompletionMessageParam } from 'openai/resources/chat/completio
 import { AgentError } from './AbstractAgent'
 import { extractJson } from './I18nKeyGenerateAgent'
 import { logAiPayload } from './debug'
+import { localeForModel } from '#shared/utils/locale'
 import { OpenAIAgent } from './OpenAIAgent'
 
 export type TranslationItem = {
@@ -41,8 +42,8 @@ export function buildTranslationUserTurn(
   return {
     role: 'user',
     content: [
-      `Source locale: ${params.sourceLocale}`,
-      `Target locale: ${params.targetLocale}`,
+      `Source locale: ${localeForModel(params.sourceLocale)}`,
+      `Target locale: ${localeForModel(params.targetLocale)}`,
       `Items:\n${JSON.stringify(items)}`,
     ].join('\n'),
   }

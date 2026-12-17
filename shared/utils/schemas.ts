@@ -9,6 +9,7 @@ import {
   OCR_LANGUAGES,
   TeamRole,
 } from '#shared/constants'
+import { isLocaleCode, LOCALE_LABEL_MAX, LOCALE_LIST_MAX } from '#shared/utils/locale'
 import { KEY_STYLE_VALUES } from '#shared/utils/key-convention'
 import { IMPORT_MAX_KEYS } from '#shared/utils/i18n-import'
 import {
@@ -67,6 +68,24 @@ export const zProject = z.object({
     keyMaxDepth: z.number().int().min(1).max(10).optional(),
     /** The language a key's original text lives in. Must be one of `locales`. */
     localeFallback: z.string().min(1).optional(),
+    locales: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .refine(isLocaleCode, {
+            message:
+              'Use a lowercase code with underscores, such as zh_cn. zh-CN is not a code.',
+          })
+      )
+      .min(1)
+      .max(LOCALE_LIST_MAX)
+      .optional(),
+    localeLabels: z
+      .record(z.string(), z.string().trim().max(LOCALE_LABEL_MAX))
+      .optional(),
+    acknowledgeLocaleRemoval: z.boolean().optional(),
     /** Consistency lint switches by ruleId; an absent entry means enabled. */
     lintRules: z.record(z.string(), z.boolean()).optional(),
     /** Which i18n runtime's syntax the Consistency checks read. */

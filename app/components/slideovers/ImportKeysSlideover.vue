@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { read, utils, type WorkBook } from 'xlsx'
 import { formatI18nKeyDisplay } from '#shared/utils'
-import { TRANSLATION_LANGUAGES } from '#shared/constants'
+import { localeMeta } from '#shared/utils/locale'
 import {
   describeLocaleOverlap,
   guessLocale,
@@ -96,12 +96,15 @@ const applying = ref(false)
 const overwrite = ref<Set<string>>(new Set())
 const releaseId = ref<number | undefined>(undefined)
 
+const projectStore = useProjectStore()
+
 const localeItems = computed(() => [
   { label: 'Ignore', value: IGNORE },
   ...props.localeCodes.map((code) => ({
-    label:
-      TRANSLATION_LANGUAGES.find((language) => language.value === code)?.label ??
+    label: localeMeta(
       code,
+      projectStore.curProject?.settings?.localeLabels?.[code]
+    ).label,
     value: code,
   })),
 ])
@@ -136,7 +139,12 @@ function sourceFor(
     id,
     label,
     ...parsed,
-    locale: guessLocale(label, props.localeCodes) ?? IGNORE,
+    locale:
+      guessLocale(
+        label,
+        props.localeCodes,
+        projectStore.curProject?.settings?.localeLabels
+      ) ?? IGNORE,
   }
 }
 

@@ -2,9 +2,9 @@
 import {
   DEFAULT_LOCALE_FALLBACK,
   DEFAULT_LOCALES,
-  TRANSLATION_LANGUAGES,
 } from '#shared/constants'
 import { formatI18nKeyDisplay, resolveEditedKey } from '#shared/utils'
+import { localeMeta } from '#shared/utils/locale'
 
 /**
  * New key only: the view/edit half of this dialog moved to `I18nKeySlideover`,
@@ -59,8 +59,11 @@ const tabsItems = [
   { label: 'Translations', icon: 'i-lucide:languages', slot: 'translations' },
 ]
 
-function localeMeta(code: string) {
-  return TRANSLATION_LANGUAGES.find((lang) => lang.value === code)
+function languageOf(code: string) {
+  return localeMeta(
+    code,
+    projectStore.curProject?.settings?.localeLabels?.[code]
+  )
 }
 
 /** Where this project's original text lives — the entry a translator reaches for first. */
@@ -69,7 +72,7 @@ const sourceLocale = computed(
     projectStore.curProject?.settings?.localeFallback ||
     DEFAULT_LOCALE_FALLBACK
 )
-const sourceItem = computed(() => localeMeta(sourceLocale.value))
+const sourceItem = computed(() => languageOf(sourceLocale.value))
 
 /** The source language is edited on the General tab, so it is not an entry here. */
 const otherLocaleCodes = computed(() =>
@@ -78,7 +81,7 @@ const otherLocaleCodes = computed(() =>
 
 const localeItems = computed(() =>
   otherLocaleCodes.value.map((code) => ({
-    label: localeMeta(code)?.label || code,
+    label: languageOf(code).label,
     value: code,
   }))
 )

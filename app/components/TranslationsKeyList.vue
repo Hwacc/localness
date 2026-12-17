@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { TRANSLATION_LANGUAGES } from '#shared/constants'
 import { isUnnamedKey, formatI18nKeyDisplay } from '#shared/utils'
+import { localeMeta } from '#shared/utils/locale'
 import { localeCoverageState } from '#shared/utils/coverage'
 
 /**
@@ -24,16 +24,21 @@ const rowSelection = defineModel<Record<string, boolean>>('rowSelection', {
 })
 const page = defineModel<number>('page', { required: true })
 
+const projectStore = useProjectStore()
+
 const otherLocales = computed(() =>
   props.localeCodes
     .filter((code) => code !== props.sourceLocale)
     .map((code) => {
-      const meta = TRANSLATION_LANGUAGES.find((lang) => lang.value === code)
+      const meta = localeMeta(
+        code,
+        projectStore.curProject?.settings?.localeLabels?.[code]
+      )
       return {
         code,
-        short: meta?.short || code,
-        name: meta?.label || code,
-        icon: meta?.icon,
+        short: meta.short,
+        name: meta.label,
+        icon: meta.icon,
       }
     }),
 )

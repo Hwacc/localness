@@ -379,6 +379,13 @@ describe('projectLocales', () => {
     db.settings = null
     expect(await projectLocales(1)).toEqual([])
   })
+
+  it('reads codes and ignores display-name overrides stored beside them', async () => {
+    db.settings = {
+      locales: { codes: ['zh_cn', 'en'], labels: { zh_cn: 'Simplified' } },
+    }
+    expect(await projectLocales(1)).toEqual(['zh_cn', 'en'])
+  })
 })
 
 describe('deliveryMeta', () => {

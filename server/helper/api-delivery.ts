@@ -10,6 +10,7 @@ import { sourceLocaleOf } from '#server/helper/i18n'
 import { toKeyConvention } from '#server/helper/key-convention'
 import { DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
 import { isI18nKeyDraft } from '#shared/utils'
+import { readLocaleConfig } from '#shared/utils/locale'
 import { isTranslationOutdated } from '#shared/utils/outdated'
 import { UNGROUPED_NAMESPACE_PARAM } from '#shared/utils/namespace'
 import type {
@@ -121,10 +122,10 @@ function catalogWhere(projectId: number, scope: DeliveryScope) {
 export async function projectLocales(projectId: number): Promise<string[]> {
   const settings = await prisma.projectSettings.findUnique({
     where: { projectID: projectId },
+    select: { locales: true },
   })
-  const raw = settings?.locales
-  if (!Array.isArray(raw)) return []
-  return raw.filter((locale): locale is string => typeof locale === 'string')
+  // Unreadable stays empty: a missing list means "do not filter", not "the defaults".
+  return readLocaleConfig(settings?.locales).codes ?? []
 }
 
 /**

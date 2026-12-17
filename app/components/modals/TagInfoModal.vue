@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import {
-  DEFAULT_LOCALE_FALLBACK,
-  TRANSLATION_LANGUAGES,
-} from '#shared/constants'
-import { formatI18nKeyDisplay } from '#shared/utils'
+import { DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
+import { formatI18nKeyDisplay, parseLocales } from '#shared/utils'
+import { localeMeta } from '#shared/utils/locale'
 import { isEmpty, omit } from 'lodash-es'
 import type { ZTagState } from '~/composables/useEditTagState'
 import { zTagState } from '~/composables/useEditTagState'
@@ -102,18 +100,32 @@ const sourceLocale = computed(
   () =>
     projectStore.curProject?.settings?.localeFallback || DEFAULT_LOCALE_FALLBACK
 )
+const labelOverrides = computed(
+  () => projectStore.curProject?.settings?.localeLabels
+)
 const sourceItem = computed(() =>
-  TRANSLATION_LANGUAGES.find((o) => o.value === sourceLocale.value)
+  localeMeta(sourceLocale.value, labelOverrides.value?.[sourceLocale.value])
 )
 /** The source language is edited in the block above, so it is not a target here. */
 const targetLanguages = computed(() =>
-  TRANSLATION_LANGUAGES.filter((o) => o.value !== sourceLocale.value)
+  parseLocales(projectStore.curProject?.settings?.locales)
+    .filter((code) => code !== sourceLocale.value)
+    .map((code) => localeMeta(code, labelOverrides.value?.[code]))
 )
 
-const selectedLanguage = ref<string>(targetLanguages.value[0]?.value ?? '')
+const selectedLanguage = ref('')
+watch(
+  targetLanguages,
+  (list) => {
+    if (!list.some((item) => item.value === selectedLanguage.value)) {
+      selectedLanguage.value = list[0]?.value ?? ''
+    }
+  },
+  { immediate: true }
+)
 const selectedItem = computed(() => {
-  const language = TRANSLATION_LANGUAGES.find(
-    (o: any) => o.value === selectedLanguage.value
+  const language = targetLanguages.value.find(
+    (item) => item.value === selectedLanguage.value
   )
   return {
     icon: language?.icon || 'i-lucide:languages',
