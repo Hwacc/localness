@@ -1,10 +1,10 @@
 import { numericID } from '#server/helper/id'
 import { requireTeamMember } from '#server/helper/access'
-import { readLocalOnly } from '#server/helper/local-only'
+import { readLocalOnlyEntries } from '#server/helper/local-only'
 
 /**
  * @route GET /api/projects/:id/local-only
- * @description The project's local-only key names and its adoption date.
+ * @description Local-only keys, newest first, with who added each one.
  * @access Private (team member)
  */
 export default defineEventHandler(async (event) => {
@@ -14,5 +14,5 @@ export default defineEventHandler(async (event) => {
   }
   const projectId = numericID(id)
   await requireTeamMember(event, projectId)
-  return readLocalOnly(projectId)
+  return readLocalOnlyEntries(projectId)
 })

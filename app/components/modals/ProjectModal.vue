@@ -133,7 +133,9 @@ function addBuiltin(code: string) {
 function removeLocale(code: string) {
   if (code === state.settings.localeFallback) return
   state.settings.locales = state.settings.locales.filter((item) => item !== code)
-  delete state.settings.localeLabels[code]
+  state.settings.localeLabels = Object.fromEntries(
+    Object.entries(state.settings.localeLabels).filter(([key]) => key !== code),
+  )
 }
 
 function addLocale() {

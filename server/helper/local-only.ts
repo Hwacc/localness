@@ -2,6 +2,7 @@ import { createError } from 'h3'
 import prisma from '#server/libs/prisma'
 import { isUnnamedKey } from '#shared/utils'
 import type {
+  LocalOnlyEntries,
   LocalOnlyState,
   LocalOnlyWriteInput,
   LocalOnlyWriteResult,
@@ -24,6 +25,49 @@ export async function readLocalOnly(projectId: number): Promise<LocalOnlyState> 
   return {
     adoptedAt: project.localOnlyAdoptedAt?.toISOString() ?? null,
     keys: rows.map((row) => row.key).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  }
+}
+
+export async function readLocalOnlyEntries(
+  projectId: number,
+): Promise<LocalOnlyEntries> {
+  const [project, rows] = await Promise.all([
+    prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { localOnlyAdoptedAt: true },
+    }),
+    prisma.localOnlyKey.findMany({
+      where: { projectId },
+      select: { key: true, createdAt: true, createdById: true },
+    }),
+  ])
+  const creatorIds = [
+    ...new Set(
+      rows.flatMap((row) => (row.createdById == null ? [] : [row.createdById])),
+    ),
+  ]
+  const users = creatorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: creatorIds } },
+        select: { id: true, username: true, nickname: true },
+      })
+    : []
+  const names = new Map(
+    users.map((user) => [user.id, user.nickname || user.username]),
+  )
+  return {
+    adoptedAt: project.localOnlyAdoptedAt?.toISOString() ?? null,
+    entries: rows
+      .map((row) => ({
+        key: row.key,
+        createdAt: row.createdAt.toISOString(),
+        addedBy:
+          row.createdById == null ? null : (names.get(row.createdById) ?? null),
+      }))
+      .sort((a, b) => {
+        if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1
+        return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+      }),
   }
 }
 

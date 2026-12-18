@@ -36,7 +36,6 @@ const otherLocales = computed(() =>
       )
       return {
         code,
-        short: meta.short,
         name: meta.label,
         icon: meta.icon,
       }
@@ -231,15 +230,8 @@ watch(focused, async (id) => {
                     :key="locale.code"
                     class="grid grid-cols-[4.5rem_5rem_1fr] items-center gap-2 rounded px-1.5 py-1 text-xs"
                   >
-                    <span class="flex items-center gap-1.5 min-w-0">
-                      <UIcon
-                        v-if="locale.icon"
-                        :name="locale.icon"
-                        class="size-3.5 shrink-0"
-                      />
-                      <span class="truncate" :title="locale.name">
-                        {{ locale.short }}
-                      </span>
+                    <span class="min-w-0" :title="locale.name">
+                      <LocaleBadge :locale="locale.code" />
                     </span>
                     <LocaleStateDot :state="locale.state" show-text />
                     <span

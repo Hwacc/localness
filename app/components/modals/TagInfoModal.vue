@@ -28,7 +28,7 @@ watch(
   () => props.suggestion,
   () => {
     suggestionDismissed.value = false
-  }
+  },
 )
 function dismissSuggestion() {
   suggestionDismissed.value = true
@@ -68,7 +68,7 @@ const emit = defineEmits<{
       settings: ZTagSetting
       translation?: ZTranslation
       close: () => void
-    }
+    },
   ]
   createTrans: [
     payload: {
@@ -76,7 +76,7 @@ const emit = defineEmits<{
       translation?: ZTranslation
       /** Labels for the entry this creates; unused by the `link` branch. */
       releaseIds?: number[]
-    }
+    },
   ]
   createI18nKey: [
     payload: {
@@ -84,7 +84,7 @@ const emit = defineEmits<{
       sourceText: string
       i18nKey?: string
       prompt?: string
-    }
+    },
   ]
   /** The entry was unpublished here, so the tag has to be picked up again. */
   reverted: []
@@ -98,19 +98,20 @@ const projectStore = useProjectStore()
 /** The language a key's original text lives in; the source block here edits it. */
 const sourceLocale = computed(
   () =>
-    projectStore.curProject?.settings?.localeFallback || DEFAULT_LOCALE_FALLBACK
+    projectStore.curProject?.settings?.localeFallback ||
+    DEFAULT_LOCALE_FALLBACK,
 )
 const labelOverrides = computed(
-  () => projectStore.curProject?.settings?.localeLabels
+  () => projectStore.curProject?.settings?.localeLabels,
 )
 const sourceItem = computed(() =>
-  localeMeta(sourceLocale.value, labelOverrides.value?.[sourceLocale.value])
+  localeMeta(sourceLocale.value, labelOverrides.value?.[sourceLocale.value]),
 )
 /** The source language is edited in the block above, so it is not a target here. */
 const targetLanguages = computed(() =>
   parseLocales(projectStore.curProject?.settings?.locales)
     .filter((code) => code !== sourceLocale.value)
-    .map((code) => localeMeta(code, labelOverrides.value?.[code]))
+    .map((code) => localeMeta(code, labelOverrides.value?.[code])),
 )
 
 const selectedLanguage = ref('')
@@ -121,11 +122,11 @@ watch(
       selectedLanguage.value = list[0]?.value ?? ''
     }
   },
-  { immediate: true }
+  { immediate: true },
 )
 const selectedItem = computed(() => {
   const language = targetLanguages.value.find(
-    (item) => item.value === selectedLanguage.value
+    (item) => item.value === selectedLanguage.value,
   )
   return {
     icon: language?.icon || 'i-lucide:languages',
@@ -144,21 +145,21 @@ watch(
     keyBoxCount.value = 0
     if (!validID(keyId) || !validID(projectId)) return
     const refs = await useApi<II18nKeyRefs>(
-      `/api/projects/${projectId}/i18n-keys/${keyId}/refs`
+      `/api/projects/${projectId}/i18n-keys/${keyId}/refs`,
     ).catch(() => null)
     if (tag.value.translationID !== keyId) return
     keyBoxCount.value = (refs?.pages ?? []).reduce(
       (sum, page) => sum + page.tags.length,
-      0
+      0,
     )
   },
-  { immediate: true }
+  { immediate: true },
 )
 const releasesSharedNote = computed(() => {
   if (keyBoxCount.value < 2) return ''
   const changed = !sameReleaseIds(
     state.releaseIds ?? [],
-    seededReleaseIds.value
+    seededReleaseIds.value,
   )
   return changed
     ? `This key is used by ${keyBoxCount.value} boxes, so this change applies to all of them. Bind a separate key to give one box its own releases.`
@@ -196,9 +197,11 @@ const isSourceTextChanged = computed(() => {
   const edited = sourceText.value.trim()
   if (!edited) return false
   const original = String(
-    (tag.value.translation?.[selectedFramework.value] as
-      | Record<string, string>
-      | undefined)?.[sourceLocale.value] ?? ''
+    (
+      tag.value.translation?.[selectedFramework.value] as
+        | Record<string, string>
+        | undefined
+    )?.[sourceLocale.value] ?? '',
   )
   return edited !== original.trim()
 })
@@ -210,21 +213,21 @@ const isSourceTextChanged = computed(() => {
 const isPublished = computed(() => state.translation?.published === true)
 
 const { status: aiStatus } = useAiTranslateStatus(
-  computed(() => projectStore.curProject?.id)
+  computed(() => projectStore.curProject?.id),
 )
 const aiReady = computed(() =>
   Boolean(
     aiStatus.value?.enabled &&
-      aiStatus.value.configured &&
-      validID(tag.value.translationID)
-  )
+    aiStatus.value.configured &&
+    validID(tag.value.translationID),
+  ),
 )
 
 function storedText(locale: string) {
   return String(
     (tag.value.translation?.vue as Record<string, string> | undefined)?.[
       locale
-    ] ?? ''
+    ] ?? '',
   )
 }
 
@@ -236,7 +239,7 @@ const ai = useAiCell({
     String(
       (state.translation?.vue as Record<string, string> | undefined)?.[
         locale
-      ] ?? ''
+      ] ?? '',
     ),
   setText: setLocaleDraft,
   original: storedText,
@@ -247,7 +250,7 @@ const aiResult = computed(() => ai.resultFor(selectedLanguage.value)[0])
 /** A proposal nobody accepted is not the user's text, so Save must not write it. */
 function withoutProposals<T extends object>(map: T | null | undefined) {
   const pending = Object.keys(ai.results.value).filter(
-    (locale) => ai.results.value[locale]?.proposal
+    (locale) => ai.results.value[locale]?.proposal,
   )
   return map ? omit(map, pending) : map
 }
@@ -257,7 +260,7 @@ const hasUnsavedLocaleEdit = computed(
   () =>
     !aiResult.value &&
     ai.run.value?.code !== selectedLanguage.value &&
-    editableTranslationContent.value !== storedText(selectedLanguage.value)
+    editableTranslationContent.value !== storedText(selectedLanguage.value),
 )
 const aiButtonHint = computed(() => {
   if (ai.run.value?.code === selectedLanguage.value) return 'Stop'
@@ -307,7 +310,7 @@ async function lookupDuplicate() {
   })
   params.append('keys', key)
   const res = await useApi<{ duplicates: I18nKeyDuplicate[] }>(
-    `/api/projects/${projectId}/i18n-keys/check?${params}`
+    `/api/projects/${projectId}/i18n-keys/check?${params}`,
   )
   keyDuplicate.value = res?.duplicates?.[0] ?? null
 }
@@ -318,7 +321,7 @@ watch(
     clearTimeout(duplicateTimer)
     duplicateTimer = setTimeout(lookupDuplicate, 400)
   },
-  { immediate: true }
+  { immediate: true },
 )
 onBeforeUnmount(() => clearTimeout(duplicateTimer))
 
@@ -442,7 +445,7 @@ function onUnpublish() {
     mode: 'warning',
     title: 'Unpublish',
     message: `Unpublish “${formatI18nKeyDisplay(
-      tag.value.i18nKey ?? ''
+      tag.value.i18nKey ?? '',
     )}”? Its published text is withdrawn from export and delivery until you publish again; drafts stay.`,
     okText: 'Unpublish',
     onOk: async (_mode, { close }) => {
@@ -467,7 +470,7 @@ async function onViewTranslationHistory() {
     `/api/translation/${tag.value.translationID}/history`,
     {
       method: 'GET',
-    }
+    },
   )
   transHistoryModal.open({
     title: 'Translation History',
@@ -567,7 +570,11 @@ const previewLabelStyle = computed(() => {
               </UFormField>
               <div class="w-full flex items-center gap-2.5">
                 <UFormField class="flex-1" label="ID">
-                  <UInput class="w-full" disabled :model-value="String(tag.id)" />
+                  <UInput
+                    class="w-full"
+                    disabled
+                    :model-value="String(tag.id)"
+                  />
                 </UFormField>
                 <UFormField class="flex-1" label="TagID">
                   <UInput class="w-full" disabled :model-value="tag.tagID" />
@@ -763,8 +770,8 @@ const previewLabelStyle = computed(() => {
                   class="size-4 shrink-0 text-muted"
                 />
                 <p class="text-xs text-muted">
-                  Published. Text edits are saved as drafts and go live when
-                  you publish; unpublish to change the key.
+                  Published. Text edits are saved as drafts and go live when you
+                  publish; unpublish to change the key.
                 </p>
                 <UButton
                   class="ml-auto shrink-0"
@@ -811,62 +818,68 @@ const previewLabelStyle = computed(() => {
                 name="releaseIds"
                 description="Labels on the translation entry, not on this box."
                 :help="releasesSharedNote || undefined"
-                :ui="{ help: releasesSharedNote.startsWith('This key') ? 'text-warning' : '' }"
+                :ui="{
+                  help: releasesSharedNote.startsWith('This key')
+                    ? 'text-warning'
+                    : '',
+                }"
               >
-                <ReleaseSelect
-                  v-model="state.releaseIds"
-                  :disabled="loading"
-                />
+                <ReleaseSelect v-model="state.releaseIds" :disabled="loading" />
               </UFormField>
               <UFormField
                 :label="sourceItem?.label || 'Text'"
                 :ui="{ label: 'w-full' }"
               >
                 <template #label="{ label }">
-                  <div class="flex items-center gap-3">
-                    <div class="flex items-center gap-2">
+                  <div class="flex items-center justify-between gap-3">
+                    <div class="flex min-w-0 items-center gap-2">
                       <UIcon
                         :name="sourceItem?.icon || 'i-lucide:languages'"
                         :size="12"
+                        class="shrink-0"
                       />
-                      <span>{{ label }}</span>
+                      <span class="truncate">{{ label }}</span>
                     </div>
-                    <UButton
-                      label="Link"
-                      icon="i-lucide-link"
-                      size="xs"
-                      variant="outline"
-                      @click="onCreateTranslation('link')"
-                    />
-                    <UButton
-                      v-if="isSourceTextChanged"
-                      label="New"
-                      color="neutral"
-                      size="xs"
-                      variant="outline"
-                      icon="i-lucide:copy-plus"
-                      @click="onCreateTranslation('manual')"
-                    />
-                    <UButton
-                      label="History"
-                      icon="i-lucide:history"
-                      size="xs"
-                      color="secondary"
-                      variant="outline"
-                      @click="onViewTranslationHistory"
-                    />
-                    <span class="mr-0 ml-auto text-xs text-muted">
-                      Finger: {{ tag.translation?.fingerprint }}
-                    </span>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <UButton
+                        label="Link"
+                        icon="i-lucide-link"
+                        size="xs"
+                        variant="outline"
+                        @click="onCreateTranslation('link')"
+                      />
+                      <UButton
+                        v-if="isSourceTextChanged"
+                        label="New"
+                        color="neutral"
+                        size="xs"
+                        variant="outline"
+                        icon="i-lucide:copy-plus"
+                        @click="onCreateTranslation('manual')"
+                      />
+                      <UButton
+                        label="History"
+                        icon="i-lucide:history"
+                        size="xs"
+                        color="secondary"
+                        variant="outline"
+                        @click="onViewTranslationHistory"
+                      />
+                    </div>
                   </div>
                 </template>
                 <template #default>
-                  <UTextarea
-                    v-model="sourceText"
-                    class="w-full"
-                    :maxrows="4"
-                    autoresize
-                  />
+                  <div class="flex flex-col gap-1">
+                    <UTextarea
+                      v-model="sourceText"
+                      class="w-full"
+                      :maxrows="4"
+                      autoresize
+                    />
+                    <span class="text-xs text-muted text-end">
+                      Finger: {{ tag.translation?.fingerprint }}
+                    </span>
+                  </div>
                 </template>
               </UFormField>
               <UFormField label="Translations" :ui="{ label: 'w-full' }">
@@ -935,7 +948,9 @@ const previewLabelStyle = computed(() => {
                       <UIcon
                         name="i-lucide:wand-sparkles"
                         class="size-3.5"
-                        :class="aiResult.done.status === 'fail' ? 'text-error' : ''"
+                        :class="
+                          aiResult.done.status === 'fail' ? 'text-error' : ''
+                        "
                       />
                     </UTooltip>
                     <span>{{ aiResult.done.model }}</span>

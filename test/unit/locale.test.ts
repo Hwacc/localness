@@ -7,7 +7,6 @@ import {
   localeFlagIcon,
   localeForModel,
   localeMeta,
-  localeShort,
   localeToBcp47,
   normalizeLocaleList,
   packProjectLocales,
@@ -79,9 +78,6 @@ describe('locale metadata', () => {
     expect(localeDisplayName('en').toLowerCase()).toContain('english')
     expect(localeDisplayName('zh_cn')).not.toBe('zh_cn')
     expect(localeDisplayName('sv', 'Svenska')).toBe('Svenska')
-    expect(localeShort('en')).toBe('Eng')
-    expect(localeShort('zh_cn')).toBe('ZhC')
-    expect(localeShort('zh_tw')).toBe('ZhT')
     expect(localeMeta('sv').icon).toBe('i-lucide:globe')
     expect(localeForModel('zh_cn')).toContain('zh_cn')
     expect(localeForModel('zh_cn')).toContain('zh-CN')

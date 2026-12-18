@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  localOnlyEntriesSchema,
   localOnlyStateSchema,
   localOnlyWriteInputSchema,
   localOnlyWriteResultSchema,
@@ -7,7 +8,13 @@ import {
 
 const db = vi.hoisted(() => ({
   platformKeys: [] as string[],
-  localOnly: [] as { projectId: number; key: string }[],
+  localOnly: [] as {
+    projectId: number
+    key: string
+    createdAt: Date
+    createdById: number | null
+  }[],
+  users: [] as { id: number; username: string; nickname: string | null }[],
   adoptedAt: null as Date | null,
 }))
 
@@ -26,6 +33,10 @@ vi.mock('#server/libs/prisma', () => {
           .filter((key) => where.key.in.includes(key))
           .map((key) => ({ key })),
     },
+    user: {
+      findMany: async ({ where }: any) =>
+        db.users.filter((user) => where.id.in.includes(user.id)),
+    },
     localOnlyKey: {
       findMany: async ({ where }: any) =>
         db.localOnly.filter(
@@ -34,7 +45,13 @@ vi.mock('#server/libs/prisma', () => {
             (!where.key || where.key.in.includes(row.key)),
         ),
       createMany: async ({ data }: any) => {
-        db.localOnly.push(...data)
+        db.localOnly.push(
+          ...data.map((row: any) => ({
+            ...row,
+            createdAt: row.createdAt ?? new Date(),
+            createdById: row.createdById ?? null,
+          })),
+        )
       },
       deleteMany: async ({ where }: any) => {
         const before = db.localOnly.length
@@ -49,14 +66,14 @@ vi.mock('#server/libs/prisma', () => {
   return { default: client }
 })
 
-const { dropLocalOnly, readLocalOnly, writeLocalOnly } = await import(
-  '#server/helper/local-only'
-)
+const { dropLocalOnly, readLocalOnly, readLocalOnlyEntries, writeLocalOnly } =
+  await import('#server/helper/local-only')
 const { default: prisma } = await import('#server/libs/prisma')
 
 beforeEach(() => {
   db.platformKeys = ['home.title']
   db.localOnly = []
+  db.users = []
   db.adoptedAt = null
 })
 
@@ -129,6 +146,78 @@ describe('writeLocalOnly', () => {
     })
     vi.useRealTimers()
     expect(second.adoptedAt).toBe(stamped)
+  })
+})
+
+describe('readLocalOnlyEntries', () => {
+  it('returns newest keys first and breaks ties by key', async () => {
+    await writeLocalOnly({
+      projectId: 1,
+      mode: 'add',
+      keys: ['d.key', 'a.key', 'b.key', 'c.key'],
+    })
+    const stamped: Record<string, string> = {
+      'd.key': '2024-12-01T00:00:00.000Z',
+      'a.key': '2024-06-01T00:00:00.000Z',
+      'b.key': '2024-06-01T00:00:00.000Z',
+      'c.key': '2024-01-01T00:00:00.000Z',
+    }
+    for (const row of db.localOnly) {
+      const iso = stamped[row.key]
+      if (iso) row.createdAt = new Date(iso)
+    }
+    const result = await readLocalOnlyEntries(1)
+    expect(result.entries.map((entry) => entry.key)).toEqual([
+      'd.key',
+      'a.key',
+      'b.key',
+      'c.key',
+    ])
+    localOnlyEntriesSchema.parse(result)
+  })
+
+  it('names the adder by nickname, then username, else null', async () => {
+    db.users = [
+      { id: 1, username: 'ada', nickname: 'Ada Lovelace' },
+      { id: 2, username: 'grace', nickname: null },
+      { id: 3, username: 'linus', nickname: '' },
+    ]
+    await writeLocalOnly({
+      projectId: 1,
+      mode: 'add',
+      keys: ['nick.key'],
+      userId: 1,
+    })
+    await writeLocalOnly({
+      projectId: 1,
+      mode: 'add',
+      keys: ['user.key'],
+      userId: 2,
+    })
+    await writeLocalOnly({
+      projectId: 1,
+      mode: 'add',
+      keys: ['blank.key'],
+      userId: 3,
+    })
+    await writeLocalOnly({ projectId: 1, mode: 'add', keys: ['anon.key'] })
+    await writeLocalOnly({
+      projectId: 1,
+      mode: 'add',
+      keys: ['gone.key'],
+      userId: 4,
+    })
+    const result = await readLocalOnlyEntries(1)
+    expect(
+      Object.fromEntries(result.entries.map((entry) => [entry.key, entry.addedBy])),
+    ).toEqual({
+      'nick.key': 'Ada Lovelace',
+      'user.key': 'grace',
+      'blank.key': 'linus',
+      'anon.key': null,
+      'gone.key': null,
+    })
+    localOnlyEntriesSchema.parse(result)
   })
 })
 

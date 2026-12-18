@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { UBadge, UCheckbox, UIcon } from '#components'
+import { LocaleBadge, UBadge, UCheckbox } from '#components'
 import type { DropdownMenuItem, TableColumn, TableRow } from '@nuxt/ui'
 import { omit } from 'lodash-es'
 import {
@@ -127,12 +127,7 @@ const columns = computed<TableColumn<ITranslation>[]>(() => [
       id: lang.value,
       accessorKey: lang.value,
       enableHiding: true,
-      header: () => (
-        <div class="flex items-center gap-1">
-          <UIcon name={lang.icon} size="16" />
-          <span>{lang.short}</span>
-        </div>
-      ),
+      header: () => <LocaleBadge locale={lang.value} />,
       cell: ({ row }: { row: TableRow<ITranslation> }) => {
         const value = row.original[framework.value]?.[lang.value]
         return (
@@ -160,7 +155,7 @@ const columnsDropdownItems = computed<DropdownMenuItem[]>(() => {
       )
       return {
         type: 'checkbox',
-        label: trans?.short || col.id,
+        label: col.id,
         value: col.id,
         icon: trans?.icon,
         checked: col.getIsVisible(),

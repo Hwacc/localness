@@ -13,7 +13,6 @@ export const LOCALE_GLOBE_ICON = 'i-lucide:globe'
 export type LocaleMeta = {
   value: string
   label: string
-  short: string
   icon: string
   bcp47: string
 }
@@ -122,24 +121,6 @@ export function localeNameAliases(code: string, override?: string | null): strin
   return [...names]
 }
 
-export function localeShort(code: string): string {
-  const parts = code.split('_').filter(Boolean)
-  if (parts.length <= 1) {
-    const language = localeToBcp47(code).split('-')[0] ?? code
-    const word = (named(language) ?? code).replace(/[^A-Za-z]/g, '')
-    if (word.length >= 3) {
-      return word[0]!.toUpperCase() + word.slice(1, 3).toLowerCase()
-    }
-    const head = parts[0] ?? code
-    return head.slice(0, 1).toUpperCase() + head.slice(1, 3)
-  }
-  const head = parts[0]!
-  const tail = parts[parts.length - 1]!
-  return (
-    head.slice(0, 1).toUpperCase() + head.slice(1, 2) + tail.slice(0, 1).toUpperCase()
-  )
-}
-
 function regionOf(bcp47: string): string | null {
   for (const part of bcp47.split('-').slice(1)) {
     if (/^[A-Z]{2}$/.test(part) || /^\d{3}$/.test(part)) return part
@@ -158,7 +139,6 @@ export function localeMeta(code: string, override?: string | null): LocaleMeta {
   return {
     value: code,
     label,
-    short: localeShort(code),
     icon: localeFlagIcon(code),
     bcp47: localeToBcp47(code),
   }

@@ -416,8 +416,8 @@ onMounted(() => reloadAll())
         </template>
         <template #sourceText-header>
           <div class="flex items-center gap-1">
-            <UIcon v-if="sourceItem" :name="sourceItem.icon" size="14" />
-            <span>{{ sourceItem?.short || 'Source' }}</span>
+            <LocaleBadge v-if="sourceItem" :locale="sourceItem.value" />
+            <span v-else>Source</span>
           </div>
         </template>
         <template #sourceText-cell="{ row }">

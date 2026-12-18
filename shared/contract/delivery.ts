@@ -174,6 +174,23 @@ export const localOnlyStateSchema = z.object({
 export type LocalOnlyState = z.infer<typeof localOnlyStateSchema>
 
 /**
+ * `GET /api/projects/:id/local-only` for the settings panel. The CLI keeps
+ * reading `localOnlyStateSchema` (`keys: string[]`).
+ */
+export const localOnlyEntriesSchema = z.object({
+  adoptedAt: z.string().nullable(),
+  entries: z.array(
+    z.object({
+      key: z.string(),
+      /** ISO 8601. */
+      createdAt: z.string(),
+      addedBy: z.string().nullable(),
+    }),
+  ),
+})
+export type LocalOnlyEntries = z.infer<typeof localOnlyEntriesSchema>
+
+/**
  * `POST /api/v1/local-only`. `add` refuses names that are already platform
  * keys; `remove` ignores unknown names. `adopt` records the first adoption and
  * is allowed with no keys.
