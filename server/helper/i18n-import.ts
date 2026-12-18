@@ -4,7 +4,8 @@ import { toKeyConvention } from '#server/helper/key-convention'
 import { setReleaseMembership } from '#server/helper/release'
 import { LogAction, LogStatus } from '#shared/constants/log'
 import { DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
-import { fpTranslation, isUnnamedKey, parseLocales } from '#shared/utils'
+import { fpTranslation, isUnnamedKey } from '#shared/utils'
+import { parseLocales } from '#shared/utils/locale'
 import {
   checkI18nKey,
   type KeyConvention,

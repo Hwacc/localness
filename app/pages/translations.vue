@@ -4,7 +4,8 @@ import {
   DEFAULT_LOCALE_FALLBACK,
   I18nKeyStatusFilter,
 } from '#shared/constants'
-import { formatI18nKeyDisplay, parseLocales } from '#shared/utils'
+import { formatI18nKeyDisplay } from '#shared/utils'
+import { parseLocales } from '#shared/utils/locale'
 import { resolveProjectLink } from '#shared/utils/project-link'
 import type { TranslationsKeyDetail } from '#components'
 import {

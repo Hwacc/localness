@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DEFAULT_LOCALE_FALLBACK, I18nKeyStatusFilter } from '#shared/constants'
-import { parseLocales } from '#shared/utils'
+import { parseLocales } from '#shared/utils/locale'
 import { exportBundleName } from '#shared/utils/file'
 import {
   releaseFilterLabel,

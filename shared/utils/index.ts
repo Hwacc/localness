@@ -4,8 +4,6 @@ import { twMerge } from 'tailwind-merge'
 import { fileBaseName, fileExtension } from './file'
 import { zID } from '../schemas'
 
-export { parseLocales, parseLocaleLabels } from './locale'
-
 export function cn(...args: any[]) {
   return twMerge(clsx(...args))
 }

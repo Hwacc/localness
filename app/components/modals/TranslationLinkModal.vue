@@ -5,8 +5,8 @@ import { omit } from 'lodash-es'
 import {
   DEFAULT_LOCALE_FALLBACK,
 } from '#shared/constants'
-import { formatI18nKeyDisplay, parseLocales } from '#shared/utils'
-import { localeMeta } from '#shared/utils/locale'
+import { formatI18nKeyDisplay } from '#shared/utils'
+import { localeMeta, parseLocales } from '#shared/utils/locale'
 
 const emit = defineEmits<{
   save: [ITranslation | null, { close: () => void }]
