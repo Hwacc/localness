@@ -245,8 +245,8 @@ export const GIT_HTTPS_SENTINEL: Record<GitCredentialKind, string> = {
   [GitCredentialKind.API_TOKEN]: 'x-bitbucket-api-token-auth',
 }
 
-/** Localness locale -> Bitbucket BCP-47 filename suffix */
-export const LILT_DEFAULT_LOCALE_MAP: Record<string, string> = {
+/** Localness locale code (`zh_cn`) -> BCP-47 tag (`zh-CN`), for names, flags and remote file names. */
+export const DEFAULT_LOCALE_BCP47: Record<string, string> = {
   en: 'en-US',
   zh_cn: 'zh-CN',
   zh_tw: 'zh-TW',

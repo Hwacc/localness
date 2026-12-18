@@ -1,5 +1,5 @@
 import { localeToLanguageTag } from '../contract/locale-file'
-import { DEFAULT_LOCALES, LILT_DEFAULT_LOCALE_MAP } from '../constants'
+import { DEFAULT_LOCALES, DEFAULT_LOCALE_BCP47 } from '../constants'
 
 
 export const LOCALE_CODE_RE = /^[a-z]{2,3}(_[a-z0-9]{2,8})*$/
@@ -69,14 +69,14 @@ export function normalizeLocaleList(
 }
 
 export function localeToBcp47(code: string): string {
-  return LILT_DEFAULT_LOCALE_MAP[code] ?? localeToLanguageTag(code)
+  return DEFAULT_LOCALE_BCP47[code] ?? localeToLanguageTag(code)
 }
 
 export function bcp47ToLocale(tag: string): string | null {
   const trimmed = tag.trim()
   if (!trimmed) return null
   const folded = trimmed.toLowerCase()
-  const known = Object.entries(LILT_DEFAULT_LOCALE_MAP).find(
+  const known = Object.entries(DEFAULT_LOCALE_BCP47).find(
     ([, bcp]) => bcp.toLowerCase() === folded
   )
   if (known) return known[0]
