@@ -11,9 +11,12 @@ import {
   clampToQuota,
   selectAiCells,
 } from '#server/helper/ai-translate'
-import type { AiGate, AiPlanItem } from '#server/helper/ai-translate-jobs'
+import type { AiGate, AiPlanItem, AiPlannedItem } from '#server/helper/ai-translate-jobs'
 import { createAiTranslateJobs } from '#server/helper/ai-translate-jobs'
-import { isI18nKeyDraft } from '#shared/utils'
+import {
+  aiTranslateCache,
+  aiTranslateCacheKey,
+} from '#server/helper/ai-translate-cache'
 import { gateTranslation } from '#shared/utils/consistency'
 import type { ScanSettings } from '#shared/utils/consistency'
 import { AI_TRANSLATE_MAX_CELLS } from '#shared/schemas'
@@ -31,6 +34,11 @@ function readConcurrency(env: NodeJS.ProcessEnv = process.env) {
 export const aiTranslateJobs = createAiTranslateJobs({
   translate: (params) => AgentManager.translate(params),
   concurrency: readConcurrency(),
+  save: (entries) => {
+    for (const entry of entries) {
+      aiTranslateCache.set(entry.cacheKey, entry.text)
+    }
+  },
 })
 
 const AGENT_ERROR_STATUS: Record<AgentErrorKind, number> = {
@@ -100,9 +108,14 @@ export function loadGate(projectId: number, sourceLocale: string) {
  * The cells a request would translate, cut to the batch cap and to what the
  * day's quota still allows. `capped` is how many eligible cells were left out.
  */
+export type AiPlanRequest = Pick<
+  ZAiTranslateCreate,
+  'keyIds' | 'locales' | 'overwriteDraft' | 'includePublished'
+>
+
 export async function loadAiPlan(
   projectId: number,
-  body: ZAiTranslateCreate
+  body: AiPlanRequest
 ) {
   const [sourceLocale, configured] = await Promise.all([
     sourceLocaleOf(projectId),
@@ -115,7 +128,7 @@ export async function loadAiPlan(
       statusMessage: `Not a language of this project: ${unknown.join(', ')}`,
     })
   }
-  const rows = await prisma.i18nKey.findMany({
+  const keys = await prisma.i18nKey.findMany({
     where: { projectId, id: { in: body.keyIds } },
     select: {
       id: true,
@@ -131,10 +144,6 @@ export async function loadAiPlan(
       },
     },
   })
-  const keys = rows.map((row) => ({
-    ...row,
-    dirty: isI18nKeyDraft(row.locales),
-  }))
   const cells = selectAiCells(keys, {
     sourceLocale,
     targetLocales: body.locales,
@@ -176,4 +185,41 @@ export async function loadAiPlan(
     capped: cells.length - plan.length,
     quota,
   }
+}
+
+/**
+ * The batch plan enriched with per-cell cache lookups: cached cells carry their
+ * raw model text and skip the model; `refresh` bypasses the cache entirely.
+ */
+export async function loadAiBatchPlan(
+  projectId: number,
+  body: AiPlanRequest & { refresh?: boolean },
+  model: string
+) {
+  const base = await loadAiPlan(projectId, body)
+  const plan: AiPlannedItem[] = base.plan.map((item) => {
+    const cacheKey = aiTranslateCacheKey({
+      projectId,
+      model,
+      sourceLocale: base.sourceLocale,
+      keyId: item.keyId,
+      key: item.key,
+      locale: item.locale,
+      source: item.source,
+      other: item.other,
+    })
+    const cached = body.refresh ? undefined : aiTranslateCache.get(cacheKey)
+    return {
+      ...item,
+      cacheKey,
+      ...(cached !== undefined ? { cached } : {}),
+    }
+  })
+  return { ...base, plan }
+}
+
+export function dropAiTranslateCache(keys: Array<string | undefined>) {
+  aiTranslateCache.remove(
+    keys.filter((key): key is string => Boolean(key))
+  )
 }

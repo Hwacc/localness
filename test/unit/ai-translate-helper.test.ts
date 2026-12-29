@@ -64,10 +64,9 @@ const range = {
   includePublished: false,
 }
 
-const key = (locales: Row[], fingerprint = 'fp1', dirty = false) => ({
+const key = (locales: Row[], fingerprint = 'fp1') => ({
   id: 1,
   fingerprint,
-  dirty,
   locales,
 })
 
@@ -92,7 +91,7 @@ describe('selectAiCells', () => {
   })
 
   it('leaves a draft alone unless overwrite is on', () => {
-    const k = key([source, row('fr', 'Sauver', null)], 'fp1', true)
+    const k = key([source, row('fr', 'Sauver', null)])
     expect(selectAiCells([k], range)).toEqual([])
     expect(selectAiCells([k], { ...range, overwriteDraft: true })).toEqual([
       { keyId: 1, locale: 'fr', reason: 'draft' },
@@ -163,6 +162,28 @@ describe('applyAiWrites / revertAiBatch', () => {
       sourceFingerprint: 'fp2',
     })
     expect(db.logs[0]).toMatchObject({ source: 'ai', batchId: 'b1', model: 'm' })
+  })
+
+  it('publishes directly with publish, and reverts both texts', async () => {
+    seed()
+    await applyAiWrites({
+      batchId: 'b2',
+      userId: 3,
+      model: 'm',
+      writes: [{ keyId: 1, locale: 'fr', text: 'Nouveau' }],
+      publish: true,
+    })
+    expect(db.locales.get(cell)).toMatchObject({
+      draftText: 'Nouveau',
+      publishedText: 'Nouveau',
+      sourceFingerprint: 'fp2',
+    })
+    expect(await revertAiBatch('b2', 3, 7)).toEqual({ reverted: 1, skipped: 0 })
+    expect(db.locales.get(cell)).toMatchObject({
+      draftText: 'Vieux',
+      publishedText: 'Vieux',
+      sourceFingerprint: 'old',
+    })
   })
 
   it('reverts an untouched cell', async () => {

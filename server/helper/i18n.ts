@@ -177,6 +177,7 @@ export function shapeI18nKeyRow(
       draftText: string | null
       publishedText: string | null
       sourceFingerprint?: string
+      sourceSnapshot?: string
     }>
     _count?: { tags: number }
     tagCount?: number
@@ -188,6 +189,7 @@ export function shapeI18nKeyRow(
     draftText: locale.draftText,
     publishedText: locale.publishedText,
     sourceFingerprint: locale.sourceFingerprint ?? '',
+    sourceSnapshot: locale.sourceSnapshot ?? '',
   }))
   return {
     id: row.id,
@@ -280,7 +282,12 @@ export function shapeProject<
 
 export async function upsertLocaleDrafts(
   i18nKeyId: number,
-  content: Record<string, string | null | undefined>
+  content: Record<string, string | null | undefined>,
+  options: {
+    sourceLocale?: string
+    /** The source text as it will be after this write, when it is changing now. */
+    sourceText?: string
+  } = {}
 ) {
   const entries = Object.entries(content).filter(
     ([locale, text]) => locale && text !== undefined
@@ -290,11 +297,30 @@ export async function upsertLocaleDrafts(
     where: { id: i18nKeyId },
     select: { fingerprint: true, projectId: true },
   })
-  const sourceLocale = key ? await sourceLocaleOf(key.projectId) : ''
+  const sourceLocale =
+    options.sourceLocale ?? (key ? await sourceLocaleOf(key.projectId) : '')
+  const sourceText =
+    options.sourceText ??
+    (key && sourceLocale ? await sourceTextOfKey(i18nKeyId, sourceLocale) : '')
+  const existing = await prisma.localeValue.findMany({
+    where: {
+      i18nKeyId,
+      locale: { in: entries.map(([locale]) => locale) },
+    },
+    select: { locale: true, draftText: true },
+  })
+  const storedDraft = new Map(
+    existing.map((row) => [row.locale, row.draftText ?? null])
+  )
   for (const [locale, text] of entries) {
     const draftText = text ?? null
+    // Unchanged text keeps its original stamp: a save that sends every locale
+    // must not silently clear another language's Outdated mark.
+    if (storedDraft.has(locale) && storedDraft.get(locale) === draftText) continue
     const stamp =
-      key && locale !== sourceLocale ? { sourceFingerprint: key.fingerprint } : {}
+      key && locale !== sourceLocale
+        ? { sourceFingerprint: key.fingerprint, sourceSnapshot: sourceText }
+        : {}
     await prisma.localeValue.upsert({
       where: {
         i18nKeyId_locale: { i18nKeyId, locale },
@@ -312,6 +338,19 @@ export async function upsertLocaleDrafts(
       },
     })
   }
+}
+
+/** The source text currently stored on a key, for stamping snapshots. */
+export async function sourceTextOfKey(
+  i18nKeyId: number,
+  sourceLocale: string,
+  db: Pick<typeof prisma, 'localeValue'> = prisma
+) {
+  const row = await db.localeValue.findUnique({
+    where: { i18nKeyId_locale: { i18nKeyId, locale: sourceLocale } },
+    select: { draftText: true },
+  })
+  return row?.draftText ?? ''
 }
 
 export async function deleteUnusedDraftI18nKey(id: number) {

@@ -60,7 +60,8 @@ export default defineEventHandler(async (event) => {
     if (content) {
       await upsertLocaleDrafts(
         nID,
-        omit(content, sourceLocale) as Record<string, string | null | undefined>
+        omit(content, sourceLocale) as Record<string, string | null | undefined>,
+        { sourceLocale, sourceText }
       )
     }
     await writeSourceText({

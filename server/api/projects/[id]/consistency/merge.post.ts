@@ -7,7 +7,9 @@ import {
   localesToContent,
   purgeI18nKey,
   sourceLocaleOf,
+  sourceTextOf,
 } from '#server/helper/i18n'
+import { fpTranslation } from '#shared/utils'
 import { LogAction, LogStatus } from '#shared/constants/log'
 import {
   isPublishedKey,
@@ -89,6 +91,11 @@ export default defineEventHandler(async (event) => {
   // A live keeper stays live: what it takes on is published with it, the same
   // way the drawer's Save & publish works.
   const keeperLive = isPublishedKey(keeper)
+  const sourceAfter =
+    writes[sourceLocale] ?? sourceTextOf(keeperRow.locales, sourceLocale)
+  const fingerprint = writes[sourceLocale]
+    ? fpTranslation(writes[sourceLocale])
+    : keeperRow.fingerprint
 
   const result = await prisma.$transaction(async (tx) => {
     const tags = await tx.tag.findMany({
@@ -125,7 +132,18 @@ export default defineEventHandler(async (event) => {
       })
     }
 
+    if (fingerprint !== keeperRow.fingerprint) {
+      await tx.i18nKey.update({
+        where: { id: keeperRow.id },
+        data: { fingerprint },
+      })
+    }
+
     for (const [locale, text] of Object.entries(writes)) {
+      const stamp = {
+        sourceFingerprint: fingerprint,
+        sourceSnapshot: locale === sourceLocale ? '' : sourceAfter,
+      }
       await tx.localeValue.upsert({
         where: { i18nKeyId_locale: { i18nKeyId: keeperRow.id, locale } },
         create: {
@@ -133,12 +151,12 @@ export default defineEventHandler(async (event) => {
           locale,
           draftText: text,
           publishedText: keeperLive ? text : null,
-          sourceFingerprint: keeperRow.fingerprint,
+          ...stamp,
         },
         update: {
           draftText: text,
           ...(keeperLive ? { publishedText: text } : {}),
-          sourceFingerprint: keeperRow.fingerprint,
+          ...stamp,
         },
       })
     }
@@ -154,7 +172,7 @@ export default defineEventHandler(async (event) => {
         status: LogStatus.SUCCESS,
         userID: userId,
         i18nKeyId: keeperRow.id,
-        fingerprint: keeperRow.fingerprint,
+        fingerprint,
         beforeData: localesToContent(keeperRow.locales),
         afterData: {
           ...localesToContent(after),

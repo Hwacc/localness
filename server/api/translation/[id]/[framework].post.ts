@@ -62,20 +62,23 @@ export default defineEventHandler(async (event) => {
     const sourceLocale = await sourceLocaleOf(existing.projectId)
     const sourceText =
       raw[sourceLocale] === undefined ? undefined : String(raw[sourceLocale])
-    await upsertLocaleDrafts(nID, omit(raw, sourceLocale))
     if (sourceText?.trim()) {
+      /* The fingerprint names the text, so it follows the source row. */
+      await prisma.i18nKey.update({
+        where: { id: nID },
+        data: { fingerprint: fpTranslation(sourceText) },
+      })
       await writeSourceText({
         projectId: existing.projectId,
         i18nKeyId: nID,
         text: sourceText,
         sourceLocale,
       })
-      /* The fingerprint names the text, so it follows the source row. */
-      await prisma.i18nKey.update({
-        where: { id: nID },
-        data: { fingerprint: fpTranslation(sourceText) },
-      })
     }
+    await upsertLocaleDrafts(nID, omit(raw, sourceLocale), {
+      sourceLocale,
+      sourceText,
+    })
     const loaded = await prisma.i18nKey.findUnique({
       where: { id: nID },
       include: { locales: true },

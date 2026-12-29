@@ -117,7 +117,10 @@ export default defineEventHandler(async (event) => {
     await dropLocalOnly(prisma, body.projectId, [record.key])
     const content = body.vue || body.react
     if (content) {
-      await upsertLocaleDrafts(record.id, content as Record<string, string | null | undefined>)
+      await upsertLocaleDrafts(record.id, content as Record<string, string | null | undefined>, {
+        sourceLocale,
+        sourceText,
+      })
     }
     if (attachReleaseIds.length) {
       await setEntryReleases({

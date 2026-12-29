@@ -672,6 +672,7 @@ model I18nKey {
   tags           Tag[]
   logs           TranslationLog[]
   releases       I18nKeyRelease[]
+  reviewResults  AiReviewResult[]
 
   @@unique([projectId, key])
   @@index([fingerprint])
@@ -687,7 +688,28 @@ model LocaleValue {
   publishedText String?  @map("published_text")
   /// Source-text fingerprint this translation was written against. Empty on the source locale.
   sourceFingerprint String @default("") @map("source_fingerprint")
+  /// The source sentence `sourceFingerprint` was computed from, for the drawer diff. Empty on the source locale.
+  sourceSnapshot String @default("") @map("source_snapshot")
   i18nKey       I18nKey  @relation(fields: [i18nKeyId], references: [id], onDelete: Cascade)
+
+  @@unique([i18nKeyId, locale])
+}
+
+/// One cached AI review verdict for a key's locale. Stored by content hash, so
+/// reopening the review drawer reuses it until the source, the old source or
+/// the translation changes.
+model AiReviewResult {
+  id               Int      @id @default(autoincrement())
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  i18nKeyId        Int      @map("i18n_key_id")
+  locale           String
+  inputFingerprint String   @map("input_fingerprint")
+  verdict          String
+  reason           String?
+  suggestion       String?
+  model            String
+  i18nKey          I18nKey  @relation(fields: [i18nKeyId], references: [id], onDelete: Cascade)
 
   @@unique([i18nKeyId, locale])
 }

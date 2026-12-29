@@ -55,6 +55,8 @@ export {
   formatI18nKeyDisplay,
 } from '../contract/rules'
 
+export * from './text-diff'
+
 /**
  * The key to save when it was typed into a field showing the display form, or
  * null when nothing changed. Without it, saving an untouched `__unnamed_…` field

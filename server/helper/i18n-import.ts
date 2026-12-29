@@ -277,6 +277,7 @@ export async function applyImport(params: {
                         ? {}
                         : {
                             sourceFingerprint: fpTranslation(row.texts[preview.sourceLocale]!),
+                            sourceSnapshot: row.texts[preview.sourceLocale]!,
                           }),
                     })),
                   },
@@ -301,6 +302,14 @@ export async function applyImport(params: {
               const fingerprint = source
                 ? fpTranslation(source.after)
                 : (existingByKey.get(row.key)?.fingerprint ?? '')
+              const sourceAfter =
+                source?.after ??
+                row.texts[preview.sourceLocale] ??
+                existingByKey
+                  .get(row.key)
+                  ?.locales.find((one) => one.locale === preview.sourceLocale)
+                  ?.draftText ??
+                ''
               if (source) {
                 await tx.i18nKey.update({
                   where: { id: i18nKeyId },
@@ -309,7 +318,9 @@ export async function applyImport(params: {
               }
               for (const change of row.changes) {
                 const stamp =
-                  change.locale === preview.sourceLocale ? {} : { sourceFingerprint: fingerprint }
+                  change.locale === preview.sourceLocale
+                    ? {}
+                    : { sourceFingerprint: fingerprint, sourceSnapshot: sourceAfter }
                 await tx.localeValue.upsert({
                   where: {
                     i18nKeyId_locale: { i18nKeyId, locale: change.locale },

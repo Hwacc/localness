@@ -54,18 +54,22 @@ const DRAFT_PREDICATE = `(${NEVER_PUBLISHED_PREDICATE}) OR (${UNPUBLISHED_EDIT_P
 /** Published, with unpublished edits on top: the badge's Edited. */
 const EDITED_PREDICATE = `NOT (${NEVER_PUBLISHED_PREDICATE}) AND (${UNPUBLISHED_EDIT_PREDICATE})`
 
-/** A published key with a non-source translation written against an older source sentence. */
+/**
+ * Mirrors `outdatedLocalesOf`: a settled source and a published non-source
+ * translation, without a pending edit, written against an older source.
+ */
 const OUTDATED_PREDICATE = `
-  NOT (${DRAFT_PREDICATE})
-  AND EXISTS (
+  EXISTS (
     SELECT 1 FROM "LocaleValue" lv
     JOIN "ProjectSettings" ps ON ps."project_id" = k."project_id"
+    JOIN "LocaleValue" src
+      ON src."i18n_key_id" = k."id" AND src."locale" = ps."locale_fallback"
     WHERE lv."i18n_key_id" = k."id"
       AND lv."locale" != ps."locale_fallback"
-      AND (
-        COALESCE(lv."draft_text", '') != ''
-        OR COALESCE(lv."published_text", '') != ''
-      )
+      AND COALESCE(src."published_text", '') != ''
+      AND COALESCE(src."draft_text", '') = src."published_text"
+      AND COALESCE(lv."published_text", '') != ''
+      AND COALESCE(lv."draft_text", '') = lv."published_text"
       AND lv."source_fingerprint" != k."fingerprint"
   )
 `

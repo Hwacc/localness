@@ -76,3 +76,17 @@ export const zI18nImportApply = zI18nImportPreview.extend({
   releaseId: z.number().int().positive().optional(),
 })
 export type ZI18nImportApply = z.infer<typeof zI18nImportApply>
+
+/** Outdated translations confirmed as still valid, per key. */
+export const zConfirmValid = z.object({
+  keys: z
+    .array(
+      z.object({
+        id: z.number().int().positive(),
+        locales: z.array(z.string().min(1)).min(1).max(50),
+      })
+    )
+    .min(1)
+    .max(200),
+})
+export type ZConfirmValid = z.infer<typeof zConfirmValid>

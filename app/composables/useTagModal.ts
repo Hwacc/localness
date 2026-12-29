@@ -55,10 +55,19 @@ export function useTagModal() {
             /* One request: `vue` and `react` hold the same set either way. */
             const content = translation.vue ?? translation.react
             if (!isEmpty(content)) {
-              await useApi(`/api/translation/${translation.id}/vue`, {
-                method: 'POST',
-                body: content,
-              })
+              const before = (opt.tag.translation?.vue ??
+                opt.tag.translation?.react ?? {}) as Record<string, string | undefined>
+              const changed = Object.fromEntries(
+                Object.entries(content).filter(
+                  ([locale, text]) => (before[locale] ?? '') !== (text ?? '')
+                )
+              )
+              if (!isEmpty(changed)) {
+                await useApi(`/api/translation/${translation.id}/vue`, {
+                  method: 'POST',
+                  body: changed,
+                })
+              }
             }
           }
           const updatedTag = await tagStore.updateTag(opt.tag.id, {

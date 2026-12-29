@@ -40,9 +40,28 @@ describe('localeCoverageState', () => {
 
   it('reports a published key whose translation predates the source as outdated', () => {
     const k = key(false, [
+      { locale: 'en', draftText: 'Hi', publishedText: 'Hi' },
       { locale: 'de', draftText: 'Hallo', publishedText: 'Hallo', sourceFingerprint: 'fp-old' },
     ])
     expect(localeCoverageState(k, 'de', 'en')).toBe('outdated')
+  })
+
+  it('keeps a locale outdated while another locale has a draft', () => {
+    const k = key(true, [
+      { locale: 'en', draftText: 'Hi', publishedText: 'Hi' },
+      { locale: 'fr', draftText: 'Salut', publishedText: 'Bonjour', sourceFingerprint: 'fp-now' },
+      { locale: 'de', draftText: 'Hallo', publishedText: 'Hallo', sourceFingerprint: 'fp-old' },
+    ])
+    expect(localeCoverageState(k, 'fr', 'en')).toBe('draft')
+    expect(localeCoverageState(k, 'de', 'en')).toBe('outdated')
+  })
+
+  it('does not report outdated while the source has a pending edit', () => {
+    const k = key(true, [
+      { locale: 'en', draftText: 'Hello', publishedText: 'Hi' },
+      { locale: 'de', draftText: 'Hallo', publishedText: 'Hallo', sourceFingerprint: 'fp-old' },
+    ])
+    expect(localeCoverageState(k, 'de', 'en')).toBe('published')
   })
 
   it('never reports a draft key or the source locale as outdated', () => {

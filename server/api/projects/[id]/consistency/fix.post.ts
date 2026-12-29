@@ -3,7 +3,7 @@ import { numericID } from '#server/helper/id'
 import { requireTeamMember } from '#server/helper/access'
 import { requirePlus } from '#server/helper/license'
 import { readZodBody } from '#server/helper/validate'
-import { localesToContent, sourceLocaleOf } from '#server/helper/i18n'
+import { localesToContent, sourceLocaleOf, sourceTextOf } from '#server/helper/i18n'
 import { LogAction, LogStatus } from '#shared/constants/log'
 import { fpTranslation } from '#shared/utils'
 import { zConsistencyFix } from '#shared/schemas'
@@ -40,6 +40,7 @@ export default defineEventHandler(async (event) => {
   const sourceLocale = await sourceLocaleOf(nID)
   const entries = Object.entries(body.texts)
   const sourceText = body.texts[sourceLocale]
+  const sourceAfter = sourceText ?? sourceTextOf(existing.locales, sourceLocale)
   const fingerprint =
     sourceText === undefined ? existing.fingerprint : fpTranslation(sourceText)
 
@@ -51,7 +52,10 @@ export default defineEventHandler(async (event) => {
       })
     }
     for (const [locale, text] of entries) {
-      const stamp = locale === sourceLocale ? {} : { sourceFingerprint: fingerprint }
+      const stamp =
+        locale === sourceLocale
+          ? {}
+          : { sourceFingerprint: fingerprint, sourceSnapshot: sourceAfter }
       await tx.localeValue.upsert({
         where: {
           i18nKeyId_locale: { i18nKeyId: existing.id, locale },
@@ -91,6 +95,7 @@ export default defineEventHandler(async (event) => {
       draftText: row.draftText,
       publishedText: row.publishedText,
       sourceFingerprint: row.sourceFingerprint,
+      sourceSnapshot: row.sourceSnapshot,
     })),
   }
 })

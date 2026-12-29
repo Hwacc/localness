@@ -8,16 +8,17 @@ import {
 } from '#server/helper/ai-translate'
 import {
   aiTranslateJobs,
+  dropAiTranslateCache,
   requireAiTranslate,
 } from '#server/helper/ai-translate-service'
 import { zAiTranslateApply } from '#shared/schemas'
 
 /**
  * @route POST /api/projects/:id/ai/translate/:jobId/apply
- * @description Write the rows the reviewer kept as drafts (never published),
- * stamped with the batch so it can be reverted. Only once the batch is no
- * longer running. A cell someone filled while the batch ran, or one the day's
- * quota no longer covers, is skipped and counted.
+ * @description Write and publish the rows the reviewer kept, stamped with the
+ * batch so it can be reverted. Only once the batch is no longer running. A cell
+ * someone filled while the batch ran, or one the day's quota no longer covers,
+ * is skipped and counted.
  * @access Private (team member)
  */
 export default defineEventHandler(async (event) => {
@@ -71,7 +72,9 @@ export default defineEventHandler(async (event) => {
       locale: item!.locale,
       text: pick.text,
     })),
+    publish: true,
   })
+  dropAiTranslateCache(allowed.map(({ item }) => item!.cacheKey))
   for (const { item } of allowed) item!.applied = true
   return {
     batchId: job.id,

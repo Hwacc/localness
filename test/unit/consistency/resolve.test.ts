@@ -243,7 +243,7 @@ describe('outdatedOnSourceSave', () => {
     ).toBe(1)
   })
 
-  it('stays silent while the key remains a draft', () => {
+  it('does not count a translation that has its own draft', () => {
     expect(
       outdatedOnSourceSave({
         ...base,
@@ -253,6 +253,6 @@ describe('outdatedOnSourceSave', () => {
         ],
         texts: { en: 'Save the file' },
       })
-    ).toBe(0)
+    ).toBe(1)
   })
 })

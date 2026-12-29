@@ -5,7 +5,7 @@ import type { AiTranslateStatus, AiRunItem } from '~/composables/useAiTranslate'
 
 /**
  * Two steps in one drawer: pick what to translate, then review what came back.
- * Nothing is written until Apply, and everything written is a draft.
+ * Nothing is written until Apply, and everything applied is published.
  */
 const props = defineProps<{
   projectId: ID
@@ -102,7 +102,7 @@ watch(open, (value) => {
   }
 })
 
-async function onStart() {
+async function onStart(refresh = false) {
   picked.value = {}
   edits.value = {}
   lastBatchId.value = null
@@ -112,6 +112,7 @@ async function onStart() {
       locales: chosen.value,
       overwriteDraft: overwriteDraft.value,
       includePublished: includePublished.value,
+      ...(refresh ? { refresh: true } : {}),
     })
   } catch (error) {
     // `useApi` has reported it; a busy project hands back the running job.
@@ -131,7 +132,7 @@ async function onApply() {
     const skipped =
       result.skipped.alreadyApplied + result.skipped.filled + result.skipped.quota
     toast.add({
-      title: `${result.applied} draft(s) written`,
+      title: `${result.applied} translation(s) published`,
       description: skipped ? `${skipped} skipped (filled meanwhile or over today's limit)` : undefined,
       icon: 'i-lucide:check',
       color: 'success',
@@ -146,7 +147,7 @@ async function onRevert() {
   if (!lastBatchId.value) return
   const result = await run.revert(lastBatchId.value)
   toast.add({
-    title: `${result.reverted} draft(s) reverted`,
+    title: `${result.reverted} translation(s) reverted`,
     icon: 'i-lucide:undo-2',
   })
   lastBatchId.value = null
@@ -218,7 +219,7 @@ const rowColor: Record<AiRunItem['status'], string> = {
           <UCheckbox
             v-model="includePublished"
             label="Re-translate published text that is outdated"
-            description="The result is a new draft; the published text stays live until you publish."
+            description="Applied results are published directly and replace the current published text."
           />
         </section>
         <UAlert
@@ -312,6 +313,12 @@ const rowColor: Record<AiRunItem['status'], string> = {
                   <LocaleBadge :locale="item.locale" />
                   <UBadge v-if="item.applied" size="sm" color="success" variant="subtle" label="Applied" />
                   <UBadge v-else-if="item.status === 'fixed'" size="sm" color="warning" variant="subtle" label="Fixed" />
+                  <span
+                    v-if="item.cached && !item.applied"
+                    class="text-muted"
+                  >
+                    cached
+                  </span>
                 </div>
                 <UTextarea
                   v-if="item.text !== null"
@@ -348,7 +355,7 @@ const rowColor: Record<AiRunItem['status'], string> = {
             label="Start"
             :loading="run.state.value === 'starting'"
             :disabled="!chosen.length"
-            @click="onStart"
+            @click="onStart()"
           />
         </template>
         <template v-else>
@@ -367,9 +374,19 @@ const rowColor: Record<AiRunItem['status'], string> = {
             label="New batch"
             @click="onNewBatch"
           />
+          <UTooltip text="Ask the model again — ignores cached results">
+            <UButton
+              v-if="!running"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide:rotate-cw"
+              label="Run again"
+              @click="onStart(true)"
+            />
+          </UTooltip>
           <UButton
             icon="i-lucide:check"
-            :label="`Apply ${pickedItems.length} as drafts`"
+            :label="`Apply & publish ${pickedItems.length}`"
             :loading="applying"
             :disabled="running || !pickedItems.length"
             @click="onApply"

@@ -5,6 +5,7 @@ import {
   I18nKeyStatusFilter,
 } from '#shared/constants'
 import { formatI18nKeyDisplay, parseLocales } from '#shared/utils'
+import { localeCoverageState } from '#shared/utils/coverage'
 import { resolveProjectLink } from '#shared/utils/project-link'
 import type { TranslationsKeyDetail } from '#components'
 import {
@@ -141,6 +142,30 @@ const selectedPublishedIds = computed<number[]>(() =>
     .map((r) => Number(r.id)),
 )
 
+/** Outdated cells among the selected keys: what the bulk confirm action clears. */
+const selectedOutdatedCells = computed(() =>
+  selectedRows.value
+    .map((row) => ({
+      id: Number(row.id),
+      locales: localeCodes.value.filter(
+        (code) =>
+          code !== sourceLocale.value &&
+          localeCoverageState(row, code, sourceLocale.value) === 'outdated'
+      ),
+    }))
+    .filter((entry) => entry.locales.length > 0)
+)
+const selectedOutdatedSummary = computed(() => {
+  const entries = selectedOutdatedCells.value
+  const languages = new Set(entries.flatMap((entry) => entry.locales))
+  return {
+    keys: entries.length,
+    languages: languages.size,
+    cells: entries.reduce((sum, entry) => sum + entry.locales.length, 0),
+  }
+})
+const confirmingOutdated = ref(false)
+
 const { status: aiStatus, refresh: refreshAiStatus } = useAiTranslateStatus(
   computed(() => curProject.value.id),
   computed(() => curProject.value.settings?.aiTranslate),
@@ -165,6 +190,7 @@ const overlay = useOverlay()
 const createModal = overlay.create(I18nKeyModal)
 const deleteModal = overlay.create(AlertModal)
 const unpublishModal = overlay.create(AlertModal)
+const confirmValidModal = overlay.create(AlertModal)
 const transferModal = overlay.create(TransferKeysModal)
 
 function openCreate() {
@@ -512,6 +538,46 @@ function openBulkUnpublish() {
         close()
       } finally {
         unpublishModal.patch({ loading: false })
+      }
+    },
+  })
+}
+
+function openBulkConfirmValid() {
+  // Freeze the batch: a reload or filter change while the dialog is open must
+  // not shrink what the user was told they are confirming.
+  const targets = selectedOutdatedCells.value.map((entry) => ({
+    id: entry.id,
+    locales: [...entry.locales],
+  }))
+  if (!targets.length) return
+  const summary = selectedOutdatedSummary.value
+  confirmValidModal.open({
+    mode: 'info',
+    title: 'Confirm still valid',
+    message: `Confirm ${summary.keys} key(s) × ${summary.languages} language(s) (${summary.cells} outdated translation(s)) as still valid? The Outdated marks are cleared; the text is not changed.`,
+    okText: 'Confirm',
+    onOk: async (_mode, { close }) => {
+      confirmingOutdated.value = true
+      confirmValidModal.patch({ loading: true })
+      try {
+        const res = await useApi<{ confirmed: number; skipped: number }>(
+          `/api/projects/${curProject.value.id}/confirm-valid`,
+          { method: 'POST', body: { keys: targets } }
+        )
+        if (!res) return
+        toast.add({
+          title: 'Confirmed still valid',
+          description: `${res.confirmed} cleared${res.skipped ? `, ${res.skipped} skipped` : ''}`,
+          color: res.confirmed ? 'success' : 'warning',
+          icon: res.confirmed ? 'i-lucide:check' : 'i-lucide:circle-alert',
+        })
+        close()
+        rowSelection.value = {}
+        await loadKeys()
+      } finally {
+        confirmingOutdated.value = false
+        confirmValidModal.patch({ loading: false })
       }
     },
   })
@@ -1251,6 +1317,17 @@ onMounted(async () => {
             Publish {{ selectedPublishableIds.length || '' }}
           </UButton>
         </UTooltip>
+        <UButton
+          v-if="selectedOutdatedCells.length"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide:check-check"
+          :loading="confirmingOutdated"
+          @click="openBulkConfirmValid"
+        >
+          Confirm valid ({{ selectedOutdatedSummary.cells }})
+        </UButton>
         <!-- One popover rather than the select + add + remove it replaced. -->
         <UPopover v-if="curReleases.length">
           <UButton
@@ -1389,7 +1466,7 @@ onMounted(async () => {
             @unpublish="openUnpublish"
             @delete="openDelete"
             @toggle-git-sync="onRowToggleGitSync"
-            @ai-changed="loadKeys"
+            @changed="loadKeys"
           />
         </div>
         <footer

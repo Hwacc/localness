@@ -4,6 +4,7 @@ export enum LogAction {
   UPDATE = 'UPDATE',
   DELETE = 'DELETE',
   IMPORT = 'IMPORT',
+  CONFIRM_VALID = 'CONFIRM_VALID',
 }
 
 export enum LogStatus {

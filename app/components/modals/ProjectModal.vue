@@ -577,7 +577,7 @@ async function onSubmit(_: FormSubmitEvent<ZProject>) {
               <USwitch
                 v-model="state.settings.aiTranslate"
                 label="AI pre-translation"
-                description="Adds AI pre-translation to the Translations page. Results are only ever saved as drafts."
+                description="Adds AI pre-translation to the Translations page. Single-cell results are saved as drafts; batch results are published when applied."
               />
               <UFormField
                 label="Daily limit"

@@ -48,8 +48,8 @@ const emit = defineEmits<{
   delete: [row: II18nKeyRow]
   /** Git sync is a setting, not content, so the page owns the call. */
   'toggle-git-sync': [row: II18nKeyRow]
-  /** AI wrote or reverted a draft on the server; the page reloads the list. */
-  'ai-changed': []
+  /** The server changed the row (AI wrote, or a confirmation was stamped); the page reloads the list. */
+  changed: []
 }>()
 
 type LocaleFilter = 'all' | 'missing' | 'outdated'
@@ -114,12 +114,30 @@ const {
     texts.value = { ...texts.value, [code]: text }
   },
   original: (code) => draftOf(code),
-  onChanged: () => emit('ai-changed'),
+  onChanged: () => emit('changed'),
 })
 
 /** AI writes land as drafts like typing does, so any cell can be translated. */
 function canAiTranslate(_code: string) {
   return aiReady.value && Boolean(props.row)
+}
+
+const aiReviewOpen = ref(false)
+const aiReviewLocales = ref<string[] | undefined>(undefined)
+const aiReviewScope = ref('')
+
+function canAiReview(code: string) {
+  return aiReady.value && Boolean(props.row) && stateOf(code) === 'outdated'
+}
+
+function openAiReview(locales?: string[]) {
+  const row = props.row
+  if (!row) return
+  aiReviewLocales.value = locales?.length ? [...locales] : undefined
+  aiReviewScope.value = locales?.length
+    ? locales.map((code) => localeMeta(code)?.label || code).join(', ')
+    : 'This key'
+  aiReviewOpen.value = true
 }
 
 const missingCodes = computed(() =>
@@ -393,6 +411,7 @@ watch(
       ocrReading.value = null
       comparing.value = []
       clearAiResults()
+      aiReviewOpen.value = false
     }
     fillFromRow()
   },
@@ -447,17 +466,22 @@ async function saveLocale(locale: string) {
   // In place, not reloaded: the list reads this same object for its dots.
   const text = decision.body[locale]!
   const target = row.locales.find((l) => l.locale === locale)
+  const sourceText = draftOf(props.sourceLocale)
   const stamp =
     locale === props.sourceLocale ? undefined : (row.fingerprint ?? '')
   if (target) {
     target.draftText = text
-    if (stamp !== undefined) target.sourceFingerprint = stamp
+    if (stamp !== undefined) {
+      target.sourceFingerprint = stamp
+      target.sourceSnapshot = sourceText
+    }
   } else {
     row.locales.push({
       locale,
       draftText: text,
       publishedText: null,
       sourceFingerprint: stamp ?? '',
+      sourceSnapshot: stamp === undefined ? '' : sourceText,
     })
   }
   if (locale === props.sourceLocale && text.trim()) {
@@ -911,6 +935,19 @@ defineExpose({ flushPendingSaves })
                     @click="onAiDiscardAll"
                   />
                 </template>
+                <UTooltip
+                  v-if="counts.outdated"
+                  :text="`Review ${counts.outdated} outdated with AI`"
+                >
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide:clipboard-check"
+                    aria-label="Review outdated translations with AI"
+                    @click="openAiReview()"
+                  />
+                </UTooltip>
                 <UTooltip v-if="aiBatch" text="Stop">
                   <UButton
                     size="xs"
@@ -1000,6 +1037,16 @@ defineExpose({ flushPendingSaves })
                       aria-label="Publish this language only"
                       :disabled="publishing || saving || aiRun?.code === code"
                       @click="emit('publish-locale', row, code)"
+                    />
+                  </UTooltip>
+                  <UTooltip v-if="canAiReview(code)" text="Review with AI">
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide:clipboard-check"
+                      aria-label="Review translation with AI"
+                      @click="openAiReview([code])"
                     />
                   </UTooltip>
                   <UTooltip
@@ -1125,5 +1172,16 @@ defineExpose({ flushPendingSaves })
         </div>
       </div>
     </div>
+    <AiReviewSlideover
+      v-model:open="aiReviewOpen"
+      :project-id="projectId"
+      :key-ids="row ? [Number(row.id)] : []"
+      :key-name="row?.key"
+      :locales="aiReviewLocales"
+      :scope-label="aiReviewScope"
+      :source-locale="sourceLocale"
+      :model="aiStatus?.model"
+      @applied="emit('changed')"
+    />
   </div>
 </template>

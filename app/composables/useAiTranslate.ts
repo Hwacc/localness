@@ -21,6 +21,8 @@ export interface AiRunItem {
   issues?: Array<{ ruleId: string; message: string }>
   error?: string
   applied: boolean
+  /** Served from the in-memory cell cache rather than a model call. */
+  cached?: boolean
 }
 
 export interface AiRunCounts {
@@ -141,6 +143,7 @@ export function useAiTranslateRun(projectId: Ref<ID>) {
     locales: string[]
     overwriteDraft: boolean
     includePublished: boolean
+    refresh?: boolean
   }) {
     state.value = 'starting'
     try {

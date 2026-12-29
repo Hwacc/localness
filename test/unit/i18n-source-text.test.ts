@@ -73,8 +73,8 @@ describe('shaping', () => {
 
     expect('origin' in row).toBe(false)
     expect(row.locales).toEqual([
-      { ...locale('en', 'Save'), sourceFingerprint: '' },
-      { ...locale('ja', '保存'), sourceFingerprint: '' },
+      { ...locale('en', 'Save'), sourceFingerprint: '', sourceSnapshot: '' },
+      { ...locale('ja', '保存'), sourceFingerprint: '', sourceSnapshot: '' },
     ])
   })
 

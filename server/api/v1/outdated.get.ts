@@ -3,16 +3,15 @@ import { resolveTokenProject } from '#server/helper/api-token-project'
 import { sourceLocaleOf } from '#server/helper/i18n'
 import prisma from '#server/libs/prisma'
 import type { DeliveryOutdated } from '#shared/contract'
-import { isI18nKeyDraft } from '#shared/utils'
-import { isTranslationOutdated } from '#shared/utils/outdated'
+import { isSourceSettled, isTranslationOutdated } from '#shared/utils/outdated'
 
 /**
  * @route GET /api/v1/outdated
  * @description Keys whose non-source translation was written against an older
  * source sentence. The bundle itself is unchanged; this is only a marker.
- * Draft keys are skipped — they can still change, so nothing about them is
- * stale yet. Two phases on purpose: every non-source row is cheap to compare,
- * and only the mismatched keys are worth a second query for draft status.
+ * Keys whose source is unpublished or being edited are skipped. Two phases on
+ * purpose: every non-source row is cheap to compare, and only the mismatched
+ * keys are worth a second query for their source.
  */
 export default defineEventHandler(async (event): Promise<DeliveryOutdated> => {
   const token = await authenticateDeliveryRequest(getRequestHeader(event, 'authorization'))
@@ -44,18 +43,20 @@ export default defineEventHandler(async (event): Promise<DeliveryOutdated> => {
     }
     candidates.push({ keyId: row.i18nKey.id, key: row.i18nKey.key, locale: row.locale })
   }
-  let draftKeys = new Set<number>()
+  const settledKeys = new Set<number>()
   if (candidates.length) {
     const keyIds = [...new Set(candidates.map((hit) => hit.keyId))]
-    const keys = await prisma.i18nKey.findMany({
-      where: { id: { in: keyIds } },
-      select: { id: true, locales: { select: { draftText: true, publishedText: true } } },
+    const sources = await prisma.localeValue.findMany({
+      where: { i18nKeyId: { in: keyIds }, locale: sourceLocale },
+      select: { i18nKeyId: true, locale: true, draftText: true, publishedText: true },
     })
-    draftKeys = new Set(keys.filter((key) => isI18nKeyDraft(key.locales)).map((key) => key.id))
+    for (const source of sources) {
+      if (isSourceSettled([source], sourceLocale)) settledKeys.add(source.i18nKeyId)
+    }
   }
   const outdated: Record<string, string[]> = {}
   for (const hit of candidates) {
-    if (draftKeys.has(hit.keyId)) continue
+    if (!settledKeys.has(hit.keyId)) continue
     const keys = outdated[hit.locale] ?? []
     keys.push(hit.key)
     outdated[hit.locale] = keys

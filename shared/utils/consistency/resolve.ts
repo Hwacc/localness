@@ -384,8 +384,8 @@ export interface FingerprintedLocale extends ScanKeyLocale {
  * How many translations turn Outdated if `texts` are saved & published (the
  * fix endpoint writes both columns). Zero unless the source locale is among
  * them. Mirrors the Outdated predicate: the fingerprint must actually change
- * (it ignores whitespace), the key must not be a draft afterwards, and only
- * translations with text that are currently up to date count — already-outdated
+ * (it ignores whitespace), and only published translations without a pending
+ * edit that are currently up to date count — already-outdated
  * rows don't change state, and translations saved in the same batch are
  * stamped against the new source.
  */
@@ -412,14 +412,12 @@ export function outdatedOnSourceSave(input: {
         saved({ locale, draftText: null, publishedText: null, sourceFingerprint: '' })
       ),
   ]
-  const isDraft =
-    !after.some((row) => (row.publishedText ?? '') !== '') ||
-    after.some((row) => (row.draftText ?? '') !== (row.publishedText ?? ''))
-  if (isDraft) return 0
+  if (text === '') return 0
   return after.filter(
     (row) =>
       row.locale !== sourceLocale &&
-      ((row.draftText ?? '') !== '' || (row.publishedText ?? '') !== '') &&
+      (row.publishedText ?? '') !== '' &&
+      (row.draftText ?? '') === row.publishedText &&
       row.sourceFingerprint === fingerprint
   ).length
 }

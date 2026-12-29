@@ -2,6 +2,11 @@ import type { AgentI18nKeyResult } from '#shared/types'
 import type { I18nKeyGenerateParams } from './agent/I18nKeyGenerateAgent'
 import { I18nKeyGenerateAgent } from './agent/I18nKeyGenerateAgent'
 import type {
+  ReviewParams,
+  ReviewResult,
+} from './agent/TranslationReviewAgent'
+import { TranslationReviewAgent } from './agent/TranslationReviewAgent'
+import type {
   TranslationParams,
   TranslationResult,
 } from './agent/TranslationAgent'
@@ -15,6 +20,7 @@ class AgentManager {
   private static instance: AgentManager
   private i18nKeyAgent: I18nKeyGenerateAgent | undefined
   private translationAgent: TranslationAgent | undefined
+  private translationReviewAgent: TranslationReviewAgent | undefined
 
   private constructor() {}
 
@@ -24,6 +30,14 @@ class AgentManager {
 
   private get translator(): TranslationAgent {
     return (this.translationAgent ??= new TranslationAgent())
+  }
+
+  private get translationReviewer(): TranslationReviewAgent {
+    return (this.translationReviewAgent ??= new TranslationReviewAgent())
+  }
+
+  public review(params: ReviewParams): Promise<ReviewResult[]> {
+    return this.translationReviewer.review(params)
   }
 
   public translate(params: TranslationParams): Promise<TranslationResult[]> {

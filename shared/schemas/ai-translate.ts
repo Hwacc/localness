@@ -11,6 +11,8 @@ export const zAiTranslateCreate = z.object({
   locales: z.array(z.string().min(1)).min(1).max(50),
   overwriteDraft: z.boolean().default(false),
   includePublished: z.boolean().default(false),
+  /** Ignore cached cells and ask the model again. */
+  refresh: z.boolean().default(false),
 })
 export type ZAiTranslateCreate = z.infer<typeof zAiTranslateCreate>
 

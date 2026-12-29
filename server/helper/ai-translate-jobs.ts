@@ -17,6 +17,13 @@ export interface AiPlanItem {
   source: string
   /** The same sentence in other locales: terminology for the model only. */
   other?: Record<string, string>
+  /** Cache key for this cell's model output; in-memory only. */
+  cacheKey?: string
+}
+
+/** A plan item that may carry raw model text from the cell cache. */
+export interface AiPlannedItem extends AiPlanItem {
+  cached?: string
 }
 
 export interface AiJobItem extends AiPlanItem {
@@ -29,6 +36,8 @@ export interface AiJobItem extends AiPlanItem {
   issues?: GateIssue[]
   error?: string
   applied: boolean
+  /** Served from the cell cache rather than a fresh model call. */
+  cached?: boolean
 }
 
 export interface AiJobCounts {
@@ -73,6 +82,8 @@ export class AiJobBusyError extends Error {
 
 export interface AiJobDeps {
   translate: (params: TranslationParams) => Promise<TranslationResult[]>
+  /** Stores raw model text for cells that carry a cache key. */
+  save?: (entries: Array<{ cacheKey: string; text: string }>) => void | Promise<void>
   /** Items per model request. */
   blockSize?: number
   /** Model requests in flight across the whole instance. */
@@ -188,11 +199,26 @@ export function createAiTranslateJobs(deps: AiJobDeps) {
           const gated = job.gate(item, result.text)
           item.status = gated.status
           item.text = gated.text
+          item.cached = false
           if (gated.status === 'fixed') item.original = gated.original
           if (gated.status === 'fail') item.issues = gated.issues
           item.error = undefined
         }
         emit(job, 'item', item)
+      }
+      if (deps.save) {
+        const entries = items.flatMap((item) => {
+          const result = results?.find((one) => one.id === item.id)
+          if (!result || result.text === null || !item.cacheKey) return []
+          return [{ cacheKey: item.cacheKey, text: result.text }]
+        })
+        if (entries.length) {
+          try {
+            await deps.save(entries)
+          } catch (error) {
+            console.error(`[ai-translate] job ${job.id} cache save failed`, error)
+          }
+        }
       }
       emitProgress(job)
     })
@@ -237,10 +263,30 @@ export function createAiTranslateJobs(deps: AiJobDeps) {
       model: string
       sourceLocale: string
       gate: AiGate
-      plan: AiPlanItem[]
+      plan: AiPlannedItem[]
     }): AiJob {
       const busy = active(params.projectId)
       if (busy) throw new AiJobBusyError(busy.id)
+      const items: AiJobItem[] = params.plan.map(({ cached, ...cell }) => {
+        const item: AiJobItem = {
+          ...cell,
+          id: aiItemId(cell.keyId, cell.locale),
+          status: 'pending',
+          text: null,
+          applied: false,
+          cached: false,
+        }
+        if (cached === undefined) return item
+        const gated = params.gate(item, cached)
+        return {
+          ...item,
+          status: gated.status,
+          text: gated.text,
+          cached: true,
+          ...(gated.status === 'fixed' ? { original: gated.original } : {}),
+          ...(gated.status === 'fail' ? { issues: gated.issues } : {}),
+        }
+      })
       const job: AiJob = {
         id: randomUUID(),
         projectId: params.projectId,
@@ -251,18 +297,22 @@ export function createAiTranslateJobs(deps: AiJobDeps) {
         state: 'running',
         createdAt: now(),
         finishedAt: null,
-        items: params.plan.map((cell) => ({
-          ...cell,
-          id: aiItemId(cell.keyId, cell.locale),
-          status: 'pending',
-          text: null,
-          applied: false,
-        })),
+        items,
         events: [],
       }
       jobs.set(job.id, job)
+      for (const item of items) {
+        if (item.status !== 'pending') emit(job, 'item', item)
+      }
       emitProgress(job)
-      run(job, job.items)
+      const pending = items.filter((item) => item.status === 'pending')
+      if (!pending.length) {
+        job.state = 'done'
+        job.finishedAt = now()
+        emit(job, 'done', { state: job.state, ...countAiItems(job.items) })
+      } else {
+        run(job, pending)
+      }
       return job
     },
 

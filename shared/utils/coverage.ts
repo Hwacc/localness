@@ -1,10 +1,10 @@
 import type { II18nKeyRow } from '../types/I18nKey'
-import { isTranslationOutdated } from './outdated'
+import { isSourceSettled, isTranslationOutdated } from './outdated'
 
 /**
  * Where one language of a key stands. `draft` means its text differs from what
- * is published (including text not published yet); `outdated` means it was
- * written against an older source sentence of a published key.
+ * is published (including text not published yet); `outdated` means its
+ * published text was written against an older source sentence.
  */
 export type LocaleCoverageState = 'published' | 'draft' | 'outdated' | 'missing'
 
@@ -31,7 +31,7 @@ export const LOCALE_COVERAGE_HINT: Record<LocaleCoverageState, string> = {
 }
 
 export function localeCoverageState(
-  key: Pick<II18nKeyRow, 'dirty' | 'fingerprint' | 'locales'>,
+  key: Pick<II18nKeyRow, 'fingerprint' | 'locales'>,
   locale: string,
   sourceLocale: string,
 ): LocaleCoverageState {
@@ -47,7 +47,7 @@ export function localeCoverageState(
       publishedText: published,
       sourceFingerprint: row?.sourceFingerprint ?? '',
       keyFingerprint: key.fingerprint ?? '',
-      keyIsDraft: key.dirty,
+      sourcePending: !isSourceSettled(key.locales, sourceLocale),
     })
   ) {
     return 'outdated'

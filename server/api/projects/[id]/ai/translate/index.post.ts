@@ -4,7 +4,7 @@ import { readZodBody } from '#server/helper/validate'
 import { AiJobBusyError } from '#server/helper/ai-translate-jobs'
 import {
   aiTranslateJobs,
-  loadAiPlan,
+  loadAiBatchPlan,
   loadGate,
   requireAiTranslate,
 } from '#server/helper/ai-translate-service'
@@ -29,9 +29,10 @@ export default defineEventHandler(async (event) => {
   const { model } = await requireAiTranslate(nID)
   const body = await readZodBody(event, zAiTranslateCreate.parse)
 
-  const { sourceLocale, plan, eligible, capped, quota } = await loadAiPlan(
+  const { sourceLocale, plan, eligible, capped, quota } = await loadAiBatchPlan(
     nID,
-    body
+    body,
+    model
   )
   if (!plan.length) {
     throw createError({

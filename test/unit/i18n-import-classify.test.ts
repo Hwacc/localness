@@ -305,6 +305,7 @@ describe('applyImport', () => {
         draftText: 'エー',
         publishedText: 'エー',
         sourceFingerprint: '',
+        sourceSnapshot: 'A',
       },
     ])
     // The original text did not change, so neither does its fingerprint.

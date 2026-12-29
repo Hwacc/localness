@@ -37,6 +37,19 @@ export const DEFAULT_MODEL = 'Qwen/Qwen3.5-4B'
 const MAX_TOKENS = 4096
 
 /**
+ * A feature without its own provider settings falls back to the feature it
+ * borrows from, then to the shared `NUXT_OPENAI_*` values.
+ */
+const FEATURE_FALLBACK: Partial<Record<AgentFeature, AgentFeature>> = {
+  'translation-review': 'translation',
+}
+
+function featureChain(feature: AgentFeature): AgentFeature[] {
+  const fallback = FEATURE_FALLBACK[feature]
+  return fallback ? [feature, fallback] : [feature]
+}
+
+/**
  * Every setting comes in two forms: a feature's own, and the shared one it
  * falls back to.
  *
@@ -47,8 +60,11 @@ const MAX_TOKENS = 4096
  * provider of its own rather than only on a model of its own.
  */
 export function resolveModel(feature: AgentFeature, env: Env = process.env): string {
-  const own = env[`NUXT_OPENAI_${featureEnvSuffix(feature)}_MODEL`]?.trim()
-  return own || env.NUXT_OPENAI_MODEL?.trim() || DEFAULT_MODEL
+  for (const one of featureChain(feature)) {
+    const own = env[`NUXT_OPENAI_${featureEnvSuffix(one)}_MODEL`]?.trim()
+    if (own) return own
+  }
+  return env.NUXT_OPENAI_MODEL?.trim() || DEFAULT_MODEL
 }
 
 type ClientConfig = {
@@ -60,17 +76,18 @@ export function readClientConfig(
   feature: AgentFeature,
   env: Env = process.env
 ): ClientConfig | null {
-  const suffix = featureEnvSuffix(feature)
-  const apiKey =
-    env[`NUXT_OPENAI_${suffix}_API_KEY`]?.trim() ||
-    env.NUXT_OPENAI_API_KEY?.trim()
+  let apiKey = ''
+  let baseURL = ''
+  for (const one of featureChain(feature)) {
+    const suffix = featureEnvSuffix(one)
+    apiKey ||= env[`NUXT_OPENAI_${suffix}_API_KEY`]?.trim() ?? ''
+    baseURL ||= env[`NUXT_OPENAI_${suffix}_BASE_URL`]?.trim() ?? ''
+  }
+  apiKey ||= env.NUXT_OPENAI_API_KEY?.trim() ?? ''
   if (!apiKey) return null
   return {
     apiKey,
-    baseURL:
-      env[`NUXT_OPENAI_${suffix}_BASE_URL`]?.trim() ||
-      env.NUXT_OPENAI_BASE_URL?.trim() ||
-      DEFAULT_BASE_URL,
+    baseURL: baseURL || env.NUXT_OPENAI_BASE_URL?.trim() || DEFAULT_BASE_URL,
   }
 }
 

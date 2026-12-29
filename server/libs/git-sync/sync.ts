@@ -22,7 +22,7 @@ import {
 import { countSkipReasons, writeGitSyncLog } from './engine/log'
 import { gitSyncError, gitSyncErrorCode } from './engine/errors'
 import { assertNoSyncRunning, withSyncLease } from './engine/lease'
-import { sourceLocaleOf } from '#server/helper/i18n'
+import { sourceLocaleOf, sourceTextOfKey } from '#server/helper/i18n'
 import { projectLocales } from '#server/helper/api-delivery'
 import { dropLocalOnly } from '#server/helper/local-only'
 import type { ThreeWayDecision } from './engine/three-way'
@@ -217,6 +217,8 @@ async function upsertDraft(
      * known. Defaults to the key's current one.
      */
     sourceFingerprint?: string
+    /** The source sentence that fingerprint was computed from, when it is not the current one. */
+    sourceSnapshot?: string
   },
   db: PrismaLike = prisma
 ) {
@@ -243,6 +245,13 @@ async function upsertDraft(
     params.sourceFingerprint && record.fingerprint
       ? params.sourceFingerprint
       : record.fingerprint
+  const isSource = params.locale === params.sourceLocale
+  const snapshot = isSource
+    ? undefined
+    : (params.sourceSnapshot ??
+      (params.sourceFingerprint
+        ? ''
+        : await sourceTextOfKey(record.id, params.sourceLocale, db)))
   await db.localeValue.upsert({
     where: {
       i18nKeyId_locale: { i18nKeyId: record.id, locale: params.locale },
@@ -252,16 +261,16 @@ async function upsertDraft(
       locale: params.locale,
       draftText: params.text,
       publishedText: params.text,
-      ...(params.locale === params.sourceLocale
+      ...(isSource
         ? {}
-        : { sourceFingerprint: writtenAgainst }),
+        : { sourceFingerprint: writtenAgainst, sourceSnapshot: snapshot ?? '' }),
     },
     update: {
       draftText: params.text,
       publishedText: params.text,
-      ...(params.locale === params.sourceLocale
+      ...(isSource
         ? {}
-        : { sourceFingerprint: writtenAgainst }),
+        : { sourceFingerprint: writtenAgainst, sourceSnapshot: snapshot ?? '' }),
     },
   })
 }
@@ -998,6 +1007,7 @@ async function applyPullUnderLease(params: ApplyPullParams) {
               sourceLocale,
               sourceFingerprint:
                 c.writtenAgainst != null ? fpTranslation(c.writtenAgainst) : undefined,
+              sourceSnapshot: c.writtenAgainst ?? undefined,
             },
             tx
           )
@@ -1878,6 +1888,10 @@ export async function resolveConflict(params: {
             sourceFingerprint:
               params.action === 'theirs' && conflict.olderSourceText != null
                 ? fpTranslation(conflict.olderSourceText)
+                : undefined,
+            sourceSnapshot:
+              params.action === 'theirs' && conflict.olderSourceText != null
+                ? conflict.olderSourceText
                 : undefined,
           },
           tx

@@ -10,7 +10,7 @@ import { sourceLocaleOf } from '#server/helper/i18n'
 import { toKeyConvention } from '#server/helper/key-convention'
 import { DEFAULT_LOCALE_FALLBACK } from '#shared/constants'
 import { isI18nKeyDraft } from '#shared/utils'
-import { isTranslationOutdated } from '#shared/utils/outdated'
+import { isSourceSettled, isTranslationOutdated } from '#shared/utils/outdated'
 import { UNGROUPED_NAMESPACE_PARAM } from '#shared/utils/namespace'
 import type {
   DeliveryBundle,
@@ -547,6 +547,7 @@ export function deliveryKeyState(
   wanted: string[]
 ): DeliveryKeyState {
   const keyIsDraft = isI18nKeyDraft(row.locales)
+  const sourcePending = !isSourceSettled(row.locales, sourceLocale)
   const byLocale = new Map(row.locales.map((value) => [value.locale, value]))
   const locales: DeliveryKeyState['locales'] = {}
   for (const locale of wanted) {
@@ -564,7 +565,7 @@ export function deliveryKeyState(
         publishedText,
         sourceFingerprint: value?.sourceFingerprint ?? '',
         keyFingerprint: row.fingerprint,
-        keyIsDraft,
+        sourcePending,
       })
     ) {
       state = 'outdated'

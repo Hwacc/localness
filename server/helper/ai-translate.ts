@@ -2,6 +2,7 @@ import prisma from '#server/libs/prisma'
 import { LogAction, LogStatus } from '#shared/constants/log'
 import { localeCoverageState } from '#shared/utils/coverage'
 import { aiItemId } from '#server/helper/ai-translate-jobs'
+import { sourceLocaleOf, sourceTextOfKey } from '#server/helper/i18n'
 
 export type AiCellReason = 'empty' | 'draft' | 'outdated'
 
@@ -23,7 +24,6 @@ export interface AiRange {
 interface RangeKey {
   id: number
   fingerprint?: string
-  dirty: boolean
   locales: Array<{
     locale: string
     draftText: string | null
@@ -89,6 +89,8 @@ export async function aiQuota(projectId: number, now = new Date()) {
     where: {
       source: 'ai',
       batchId: { not: null },
+      // Accepting an AI review verdict costs no translation: only AI-written text counts.
+      action: { not: LogAction.CONFIRM_VALID },
       status: LogStatus.SUCCESS,
       createdAt: { gte: startOfDay(now) },
       i18nKey: { projectId },
@@ -123,20 +125,26 @@ export async function filledSincePlanned(
   )
 }
 
-/** Writes each result as a draft and logs it, so the batch can be reverted. */
+/**
+ * Writes each result as a draft, or as both draft and published text with
+ * `publish`, and logs it so the batch can be reverted.
+ */
 export async function applyAiWrites(params: {
   batchId: string
   userId: number | null
   model: string
   writes: AiWrite[]
+  publish?: boolean
 }) {
   let applied = 0
   for (const write of params.writes) {
     const key = await prisma.i18nKey.findUnique({
       where: { id: write.keyId },
-      select: { fingerprint: true },
+      select: { fingerprint: true, projectId: true },
     })
     if (!key) continue
+    const sourceLocale = await sourceLocaleOf(key.projectId)
+    const sourceText = await sourceTextOfKey(write.keyId, sourceLocale)
     const where = {
       i18nKeyId_locale: { i18nKeyId: write.keyId, locale: write.locale },
     }
@@ -147,10 +155,16 @@ export async function applyAiWrites(params: {
         i18nKeyId: write.keyId,
         locale: write.locale,
         draftText: write.text,
-        publishedText: null,
+        publishedText: params.publish ? write.text : null,
         sourceFingerprint: key.fingerprint,
+        sourceSnapshot: sourceText,
       },
-      update: { draftText: write.text, sourceFingerprint: key.fingerprint },
+      update: {
+        draftText: write.text,
+        ...(params.publish ? { publishedText: write.text } : {}),
+        sourceFingerprint: key.fingerprint,
+        sourceSnapshot: sourceText,
+      },
     })
     await prisma.translationLog.create({
       data: {
@@ -165,9 +179,17 @@ export async function applyAiWrites(params: {
         beforeData: {
           locale: write.locale,
           draftText: before?.draftText ?? null,
+          ...(params.publish ? { publishedText: before?.publishedText ?? null } : {}),
           sourceFingerprint: before?.sourceFingerprint ?? '',
+          sourceSnapshot: before?.sourceSnapshot ?? '',
         },
-        afterData: { locale: write.locale, draftText: write.text },
+        afterData: {
+          locale: write.locale,
+          draftText: write.text,
+          ...(params.publish ? { publishedText: write.text } : {}),
+          sourceFingerprint: key.fingerprint,
+          sourceSnapshot: sourceText,
+        },
       },
     })
     applied++
@@ -194,15 +216,25 @@ export async function revertAiBatch(
     const before = log.beforeData as {
       locale: string
       draftText: string | null
+      publishedText?: string | null
       sourceFingerprint: string
+      sourceSnapshot?: string
     } | null
-    const after = log.afterData as { locale: string; draftText: string } | null
+    const after = log.afterData as {
+      locale: string
+      draftText: string
+      publishedText?: string
+    } | null
     if (!before || !after || log.i18nKeyId == null) continue
     const where = {
       i18nKeyId_locale: { i18nKeyId: log.i18nKeyId, locale: after.locale },
     }
     const current = await prisma.localeValue.findUnique({ where })
-    if (current?.draftText !== after.draftText) {
+    const published = after.publishedText !== undefined
+    if (
+      current?.draftText !== after.draftText ||
+      (published && current.publishedText !== after.publishedText)
+    ) {
       skipped++
       continue
     }
@@ -210,7 +242,9 @@ export async function revertAiBatch(
       where,
       data: {
         draftText: before.draftText,
+        ...(published ? { publishedText: before.publishedText ?? null } : {}),
         sourceFingerprint: before.sourceFingerprint,
+        sourceSnapshot: before.sourceSnapshot ?? '',
       },
     })
     await prisma.translationLog.create({

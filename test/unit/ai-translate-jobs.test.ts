@@ -4,7 +4,7 @@ import {
   countAiItems,
   createAiTranslateJobs,
 } from '#server/helper/ai-translate-jobs'
-import type { AiGate, AiPlanItem } from '#server/helper/ai-translate-jobs'
+import type { AiGate, AiPlanItem, AiPlannedItem } from '#server/helper/ai-translate-jobs'
 import type { TranslationParams } from '#server/libs/agent/TranslationAgent'
 
 const cell = (keyId: number, locale = 'fr'): AiPlanItem => ({
@@ -19,7 +19,7 @@ const passGate: AiGate = (_item, text) => ({ status: 'pass', text })
 
 const start = (
   jobs: ReturnType<typeof createAiTranslateJobs>,
-  plan: AiPlanItem[],
+  plan: AiPlannedItem[],
   overrides: { projectId?: number; gate?: AiGate } = {}
 ) =>
   jobs.start({
@@ -176,6 +176,51 @@ describe('ai translate jobs', () => {
     const seen: number[] = []
     jobs.subscribe(job, 1, (e) => seen.push(e.id))
     expect(seen).toEqual(job.events.slice(1).map((e) => e.id))
+  })
+
+  it('serves cached cells without calling the model and saves fresh results', async () => {
+    let calls = 0
+    const saved: Array<{ cacheKey: string; text: string }> = []
+    const jobs = createAiTranslateJobs({
+      translate: async (params) => {
+        calls++
+        return echo(params)
+      },
+      save: (entries) => {
+        saved.push(...entries)
+      },
+    })
+    const cachedPlan: AiPlannedItem[] = [
+      { ...cell(1), cacheKey: 'key-1', cached: 'ruby:Text 1' },
+      { ...cell(2), cacheKey: 'key-2' },
+    ]
+    const job = start(jobs, cachedPlan)
+    await jobs.settled(job)
+    expect(calls).toBe(1)
+    expect(job.items[0]).toMatchObject({
+      status: 'pass',
+      text: 'ruby:Text 1',
+      cached: true,
+    })
+    expect(job.items[1]).toMatchObject({ status: 'pass', text: 'fr:Text 2', cached: false })
+    expect(saved).toEqual([{ cacheKey: 'key-2', text: 'fr:Text 2' }])
+  })
+
+  it('finishes immediately when every cell is cached', async () => {
+    let calls = 0
+    const jobs = createAiTranslateJobs({
+      translate: async () => {
+        calls++
+        return []
+      },
+    })
+    const job = start(jobs, [
+      { ...cell(1), cacheKey: 'key-1', cached: 'ruby:Text 1' },
+    ])
+    await jobs.settled(job)
+    expect(calls).toBe(0)
+    expect(job.state).toBe('done')
+    expect(job.events.filter((event) => event.event === 'item')).toHaveLength(1)
   })
 
   it('hides a job from another project and drops it after the retention', async () => {

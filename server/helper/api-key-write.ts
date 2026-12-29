@@ -299,6 +299,7 @@ export async function updateKeyDrafts(params: {
   await upsertLocaleDrafts(
     existing.id,
     Object.fromEntries(changed.filter(([locale]) => locale !== sourceLocale)),
+    { sourceLocale, sourceText }
   )
   if (sourceText) {
     await writeSourceText({

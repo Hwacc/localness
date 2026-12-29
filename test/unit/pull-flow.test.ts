@@ -66,6 +66,7 @@ vi.mock('#server/libs/prisma', () => {
       },
       findFirst: async () => ({ draftText: 'platform', publishedText: 'platform' }),
       findMany: async () => [],
+      findUnique: async () => ({ draftText: 'platform' }),
     },
     gitSyncBase: {
       upsert: async ({

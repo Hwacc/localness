@@ -67,6 +67,12 @@ vi.mock('#server/libs/prisma', () => ({
         Object.assign(findKey(where)!, data),
     },
     localeValue: {
+      findMany: async ({ where }: any) =>
+        db.values.filter(
+          (v) =>
+            v.i18nKeyId === where.i18nKeyId &&
+            (where.locale?.in ?? []).includes(v.locale)
+        ),
       findUnique: async ({ where }: any) => {
         const { i18nKeyId, locale } = where.i18nKeyId_locale
         return (
@@ -323,7 +329,7 @@ describe('updateKeyDrafts', () => {
     })
     expect(db.keys[0]!.fingerprint).toBe(fpTranslation('Hello there'))
     expect(result.key.locales.en?.draftText).toBe('Hello there')
-    // Flagged outdated once published; a draft key is never outdated.
+    // Flagged outdated once the source is published.
     expect(db.values.find((x) => x.locale === 'ja')!.sourceFingerprint).toBe(
       fpTranslation('Hello'),
     )

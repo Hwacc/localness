@@ -66,6 +66,10 @@ const computedColumns = computed<TableColumn<T>[]>(() => [
           text = 'Delete'
           color = 'error'
           break
+        case LogAction.CONFIRM_VALID:
+          text = 'Confirm valid'
+          color = 'info'
+          break
       }
       return (
         <UBadge color={color} variant="outline">

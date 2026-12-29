@@ -9,6 +9,8 @@ export interface ILocaleValue {
   publishedText: string | null
   /** Source fingerprint this translation was written against. Empty on the source locale. */
   sourceFingerprint?: string
+  /** Source sentence that fingerprint was computed from, for the drawer diff. Empty when unknown. */
+  sourceSnapshot?: string
 }
 
 export interface II18nKeyRow {
