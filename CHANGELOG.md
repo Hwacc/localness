@@ -8,6 +8,11 @@ here after the tag is pushed; earlier history lives in `git log`.
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-30
+
+### AI & Translation
+- You can now review source text changes for outdated translations and confirm them as still valid even when AI is turned off or not set up
+
 ## [0.5.9] - 2026-12-30
 
 ### AI & Translation
