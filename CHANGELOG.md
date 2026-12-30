@@ -8,6 +8,18 @@ here after the tag is pushed; earlier history lives in `git log`.
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-30
+
+### AI & Translation
+- Confirm outdated translations as still valid, individually or in bulk, with each confirmation recorded in history
+- Review outdated translations in a panel that shows what changed in the source text, with AI verdicts and editable suggestions you can publish directly
+- Outdated status is now tracked per language, so a draft in one language no longer hides outdated translations in others
+- Applying batch AI pre-translation results now publishes them immediately
+- AI review and batch pre-translation reuse earlier results when inputs are unchanged, with a **Run again** option to get fresh ones
+
+### Editor & Tags
+- Saving translations in Tag Info now updates only the languages you edited, so untouched translations keep their outdated status
+
 ## [0.5.8] - 2026-12-16
 
 ### Git Sync
