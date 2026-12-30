@@ -15,6 +15,10 @@ const props = defineProps<{
   scopeLabel: string
   sourceLocale?: string
   model?: string
+  /** False when AI is off or unconfigured: show the source diff and manual confirm only. */
+  aiReady?: boolean
+  /** Outdated cells for the manual-only mode, when no AI job is started. */
+  manualItems?: AiReviewItem[]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -40,6 +44,9 @@ const acceptable = computed(() =>
     (item) => item.verdict === 'still-valid' && !item.applied
   )
 )
+const displayItems = computed(() =>
+  props.aiReady === false ? (props.manualItems ?? []) : run.items.value
+)
 
 function textOf(item: AiReviewItem) {
   return edits.value[item.id] ?? item.suggestion ?? ''
@@ -64,6 +71,7 @@ function borderOf(item: AiReviewItem) {
 }
 
 async function startRun(refresh = false) {
+  if (props.aiReady === false) return
   try {
     await run.start({
       keyIds: props.keyIds,
@@ -80,8 +88,15 @@ watch(open, (value) => {
   if (!value) return
   edits.value = {}
   run.reset()
-  void startRun(false)
+  if (props.aiReady !== false) void startRun(false)
 })
+
+watch(
+  () => props.manualItems?.length ?? 0,
+  (length) => {
+    if (open.value && props.aiReady === false && length === 0) open.value = false
+  }
+)
 
 async function onAccept(ids: string[]) {
   if (!ids.length) return
@@ -188,7 +203,7 @@ const verdictLabel: Record<AiReviewVerdict, string> = {
   >
     <template #body>
       <div class="flex flex-col gap-4">
-        <div class="flex flex-col gap-2">
+        <div v-if="aiReady !== false" class="flex flex-col gap-2">
           <UProgress :model-value="percent" size="sm" />
           <div
             class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted"
@@ -227,16 +242,20 @@ const verdictLabel: Record<AiReviewVerdict, string> = {
             changes until you accept or apply a row.
           </p>
         </div>
+        <p v-else class="text-xs text-muted">
+          Compare the source change and confirm the translations that still
+          hold. AI checking is not configured.
+        </p>
 
         <div class="flex flex-col gap-4">
           <code
-            v-if="keyName || run.items.value[0]"
+            v-if="keyName || displayItems[0]"
             class="text-sm font-medium break-all"
           >
-            {{ formatI18nKeyDisplay(keyName || run.items.value[0]!.key) }}
+            {{ formatI18nKeyDisplay(keyName || displayItems[0]!.key) }}
           </code>
           <div
-            v-for="item in run.items.value"
+            v-for="item in displayItems"
             :key="item.id"
             class="flex flex-col gap-2 border-l-2 pl-3"
             :class="borderOf(item)"
@@ -253,7 +272,10 @@ const verdictLabel: Record<AiReviewVerdict, string> = {
               >
                 Reviewing…
               </span>
-              <span v-else class="text-sm text-error">
+              <span
+                v-else-if="item.status === 'error'"
+                class="text-sm text-error"
+              >
                 {{ item.error || 'The model request failed' }}
               </span>
               <span
@@ -349,7 +371,9 @@ const verdictLabel: Record<AiReviewVerdict, string> = {
         />
         <UTooltip text="Ask the model again — ignores the stored result">
           <UButton
-            v-if="!running && run.state.value !== 'idle'"
+            v-if="
+              aiReady !== false && !running && run.state.value !== 'idle'
+            "
             color="neutral"
             variant="ghost"
             icon="i-lucide:rotate-cw"

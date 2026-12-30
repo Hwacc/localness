@@ -11,6 +11,7 @@ import {
   localeDraftWrite,
   resolveEditedKey,
 } from '#shared/utils'
+import type { AiReviewItem } from '~/composables/useAiReview'
 import {
   localeCoverageState,
   type LocaleCoverageState,
@@ -126,9 +127,40 @@ const aiReviewOpen = ref(false)
 const aiReviewLocales = ref<string[] | undefined>(undefined)
 const aiReviewScope = ref('')
 
-function canAiReview(code: string) {
-  return aiReady.value && Boolean(props.row) && stateOf(code) === 'outdated'
+function canReview(code: string) {
+  return Boolean(props.row) && stateOf(code) === 'outdated'
 }
+
+const currentSourceText = computed(
+  () =>
+    props.row?.locales.find((l) => l.locale === props.sourceLocale)?.draftText ??
+    ''
+)
+
+/** Outdated cells shown by the review drawer when AI review is unavailable. */
+const reviewManualItems = computed<AiReviewItem[]>(() => {
+  const row = props.row
+  if (!row) return []
+  const wanted = aiReviewLocales.value?.length
+    ? aiReviewLocales.value
+    : otherLocales.value
+  return wanted
+    .filter((code) => stateOf(code) === 'outdated')
+    .map((code) => {
+      const value = row.locales.find((l) => l.locale === code)
+      return {
+        id: `${row.id}:${code}`,
+        keyId: Number(row.id),
+        key: row.key,
+        locale: code,
+        source: currentSourceText.value,
+        translation: value?.draftText || value?.publishedText || '',
+        ...(value?.sourceSnapshot ? { oldSource: value.sourceSnapshot } : {}),
+        status: 'done',
+        applied: false,
+      }
+    })
+})
 
 function openAiReview(locales?: string[]) {
   const row = props.row
@@ -917,6 +949,24 @@ defineExpose({ flushPendingSaves })
                 :content="false"
                 :items="filterItems"
               />
+              <template v-if="counts.outdated">
+                <UTooltip
+                  :text="
+                    aiReady
+                      ? `Review ${counts.outdated} outdated with AI`
+                      : `Review ${counts.outdated} outdated`
+                  "
+                >
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide:clipboard-check"
+                    aria-label="Review outdated translations"
+                    @click="openAiReview()"
+                  />
+                </UTooltip>
+              </template>
               <template v-if="aiReady">
                 <template v-if="proposalCodes.length > 1 && !aiBatch">
                   <UButton
@@ -935,19 +985,6 @@ defineExpose({ flushPendingSaves })
                     @click="onAiDiscardAll"
                   />
                 </template>
-                <UTooltip
-                  v-if="counts.outdated"
-                  :text="`Review ${counts.outdated} outdated with AI`"
-                >
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide:clipboard-check"
-                    aria-label="Review outdated translations with AI"
-                    @click="openAiReview()"
-                  />
-                </UTooltip>
                 <UTooltip v-if="aiBatch" text="Stop">
                   <UButton
                     size="xs"
@@ -1039,13 +1076,16 @@ defineExpose({ flushPendingSaves })
                       @click="emit('publish-locale', row, code)"
                     />
                   </UTooltip>
-                  <UTooltip v-if="canAiReview(code)" text="Review with AI">
+                  <UTooltip
+                    v-if="canReview(code)"
+                    :text="aiReady ? 'Review with AI' : 'Review outdated'"
+                  >
                     <UButton
                       size="xs"
                       color="neutral"
                       variant="ghost"
                       icon="i-lucide:clipboard-check"
-                      aria-label="Review translation with AI"
+                      aria-label="Review translation"
                       @click="openAiReview([code])"
                     />
                   </UTooltip>
@@ -1181,6 +1221,8 @@ defineExpose({ flushPendingSaves })
       :scope-label="aiReviewScope"
       :source-locale="sourceLocale"
       :model="aiStatus?.model"
+      :ai-ready="aiReady"
+      :manual-items="reviewManualItems"
       @applied="emit('changed')"
     />
   </div>
